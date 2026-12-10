@@ -1,12 +1,20 @@
 import { createDb, runMigrations, type Database, type DbConnection } from '@kosgames/db';
-import { createDatabase, dropDatabase, uniqueDatabaseName } from '@kosgames/db/testing';
+import {
+  createDatabase,
+  dropDatabase,
+  readTestEnv,
+  uniqueDatabaseName,
+} from '@kosgames/db/testing';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { inject } from 'vitest';
-import { buildApp, type App } from '../src/app.js';
+import { buildApp, type App, type BuildAppOptions } from '../src/app.js';
 import { DEFAULT_RATE_LIMITS, sessionCookieName, type AppConfig } from '../src/config.js';
 import { MemoryMailer } from '../src/mail/index.js';
 
 export const ORIGIN = 'http://localhost:5173';
+
+/** Redis used by realtime tests: TEST_REDIS_URL from the environment or `.env`. */
+export const TEST_REDIS_URL = readTestEnv('TEST_REDIS_URL');
 
 export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const relaxed = { max: 10_000, timeWindow: 60_000 };
@@ -20,6 +28,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     trustProxy: false,
     logLevel: 'silent',
     databaseUrl: '',
+    redis: { url: undefined, keyPrefix: 'kos-test:' },
+    livekit: undefined,
     mail: {
       transport: 'smtp',
       from: 'KOSGAMES <test@kosgames.local>',
@@ -31,6 +41,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       register: relaxed,
       forgotPassword: relaxed,
       resendVerification: relaxed,
+      roomJoin: relaxed,
     },
     // Cheap argon2 parameters keep the suite fast (production uses DEFAULT_ARGON2).
     argon2: { memoryCost: 4096, timeCost: 2, parallelism: 1 },
@@ -52,7 +63,12 @@ export interface TestContext {
 
 /** A fresh, migrated database and app instance. */
 export async function createTestContext(
-  options: { config?: Partial<AppConfig>; realtime?: boolean } = {},
+  options: {
+    config?: Partial<AppConfig>;
+    realtime?: boolean;
+    roomTiming?: BuildAppOptions['roomTiming'];
+    voice?: BuildAppOptions['voice'];
+  } = {},
 ): Promise<TestContext> {
   const adminUrl = inject('pgAdminUrl');
   const name = uniqueDatabaseName();
@@ -60,8 +76,22 @@ export async function createTestContext(
   await runMigrations(url);
   const { db, pool, close: closeDb } = createDb(url, { max: 10 });
   const mailer = new MemoryMailer();
-  const config = testConfig({ ...options.config, databaseUrl: url });
-  const app = await buildApp({ config, db, mailer, logger: false, realtime: options.realtime });
+  // Each context gets its own Redis key prefix, so parallel test files never share
+  // rate-limit counters, locks or presence channels.
+  const config = testConfig({
+    redis: { url: TEST_REDIS_URL, keyPrefix: `kos-test:${name}:` },
+    ...options.config,
+    databaseUrl: url,
+  });
+  const app = await buildApp({
+    config,
+    db,
+    mailer,
+    logger: false,
+    realtime: options.realtime,
+    ...(options.roomTiming ? { roomTiming: options.roomTiming } : {}),
+    ...(options.voice ? { voice: options.voice } : {}),
+  });
   await app.server.ready();
 
   return {

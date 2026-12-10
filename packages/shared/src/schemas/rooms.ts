@@ -145,3 +145,38 @@ export const ROOM_EVENTS = {
 } as const;
 
 export type MoveMessage = z.infer<typeof moveMessageSchema>;
+
+// ---------------------------------------------------------------------------
+// Realtime payloads (server → client)
+// ---------------------------------------------------------------------------
+
+export const SYSTEM_CHAT_EVENTS = ['join', 'leave', 'kick', 'host'] as const;
+export type SystemChatEvent = (typeof SYSTEM_CHAT_EVENTS)[number];
+
+/** A chat line. `text` is plain text: clients must render it as text, never as HTML. */
+export type ChatEntry =
+  | {
+      id: number;
+      at: number;
+      kind: 'user';
+      sessionId: string;
+      userId: string;
+      name: string;
+      text: string;
+    }
+  | { id: number; at: number; kind: 'system'; event: SystemChatEvent; name: string };
+
+/**
+ * Close codes the server uses when it removes a player (clients must not auto-reconnect).
+ * Colyseus reserves 4000-4010 (4010 means "may try to reconnect"), so these start at 4100.
+ */
+export const ROOM_CLOSE_CODES = {
+  kicked: 4100,
+  roomClosed: 4101,
+  /** The same user joined from another tab or device. */
+  replaced: 4102,
+} as const;
+
+/** Error codes sent with ROOM_EVENTS.error. */
+export const ROOM_ERROR_CODES = ['chat_rate_limited', 'chat_muted', 'not_host', 'invalid'] as const;
+export type RoomErrorCode = (typeof ROOM_ERROR_CODES)[number];
