@@ -10,7 +10,7 @@ const config = loadConfig();
 const { db, close: closeDb } = createDb(config.databaseUrl);
 const mailer = createMailer(config.mail);
 
-const { server, sessions } = await buildApp({
+const { server, sessions, rooms, hub } = await buildApp({
   config,
   db,
   mailer,
@@ -24,7 +24,7 @@ const { server, sessions } = await buildApp({
       : undefined,
 });
 
-const stopMaintenance = startMaintenance({ db, sessions, log: server.log });
+const stopMaintenance = startMaintenance({ db, sessions, log: server.log, rooms, hub });
 
 let shuttingDown = false;
 async function shutdown(signal: string) {

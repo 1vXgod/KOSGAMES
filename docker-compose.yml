@@ -31,5 +31,28 @@ services:
       MP_SMTP_AUTH_ACCEPT_ANY: 1
       MP_SMTP_AUTH_ALLOW_INSECURE: 1
 
+  # Colyseus presence/driver and the auth rate limiter (REDIS_URL=redis://127.0.0.1:6379).
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Voice chat. Dev mode: API key "devkey", secret "secret", signalling on :7880,
+  # media over TCP :7881 and UDP :7882. --node-ip makes it advertise a local address.
+  livekit:
+    image: livekit/livekit-server:v1.14.0
+    restart: unless-stopped
+    command: --dev --bind 0.0.0.0 --node-ip 127.0.0.1
+    ports:
+      - '7880:7880'
+      - '7881:7881'
+      - '7882:7882/udp'
+
 volumes:
   postgres-data:

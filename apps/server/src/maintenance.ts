@@ -2,6 +2,8 @@ import { emailVerificationTokens, passwordResetTokens, type Database } from '@ko
 import { lt } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import type { SessionService } from './auth/sessions.js';
+import type { RealtimeHub } from './realtime/index.js';
+import type { RoomService } from './rooms/service.js';
 
 const HOUR = 60 * 60 * 1000;
 
@@ -25,11 +27,22 @@ export function startMaintenance(deps: {
   db: Database;
   sessions: SessionService;
   log: FastifyBaseLogger;
+  rooms?: RoomService;
+  hub?: RealtimeHub | undefined;
 }): () => void {
   const run = () => {
     cleanupExpired(deps.db, deps.sessions)
       .then((result) => deps.log.debug(result, 'expired sessions and tokens removed'))
       .catch((error: unknown) => deps.log.error({ err: error }, 'cleanup failed'));
+    // Rooms idle for 24 hours are closed (occupied live rooms never are).
+    const { rooms, hub } = deps;
+    if (rooms && hub) {
+      hub
+        .liveCounts()
+        .then((live) => rooms.closeInactive(new Set(live.keys())))
+        .then((closed) => deps.log.debug({ closed }, 'inactive rooms closed'))
+        .catch((error: unknown) => deps.log.error({ err: error }, 'room cleanup failed'));
+    }
   };
   run();
   const timer = setInterval(run, HOUR);
