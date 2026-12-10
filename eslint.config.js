@@ -53,7 +53,13 @@ export default defineConfig(
     },
   },
   {
-    files: ['apps/server/**/*.ts', 'packages/**/*.ts', 'scripts/**/*.{js,mjs,ts}', 'e2e/**/*.ts', '*.config.{js,ts}'],
+    files: [
+      'apps/server/**/*.ts',
+      'packages/**/*.ts',
+      'scripts/**/*.{js,mjs,ts}',
+      'e2e/**/*.ts',
+      '*.config.{js,ts}',
+    ],
     languageOptions: { globals: globals.node },
   },
   {
