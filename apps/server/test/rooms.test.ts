@@ -572,6 +572,24 @@ describe('persistence', () => {
   });
 });
 
+describe('maintenance', () => {
+  it('closes rooms idle for 24 hours but never an occupied live room', async () => {
+    const stale = await freshRoom({ name: 'Stale' });
+    const busy = await freshRoom({ name: 'Busy but old' });
+    const a = await join(busy.host, busy.room.code);
+    const old = new Date(Date.now() - 25 * 3600_000);
+    for (const id of [stale.room.id, busy.room.id]) {
+      await ctx.db.update(roomsTable).set({ lastActiveAt: old }).where(eq(roomsTable.id, id));
+    }
+    const live = await ctx.app.hub!.liveCounts();
+    expect(await ctx.app.rooms.closeInactive(new Set(live.keys()))).toBeGreaterThanOrEqual(1);
+    const rows = await ctx.db.select().from(roomsTable);
+    expect(rows.find((r) => r.id === stale.room.id)!.closedAt).not.toBeNull();
+    expect(rows.find((r) => r.id === busy.room.id)!.closedAt).toBeNull();
+    await a.room.leave();
+  });
+});
+
 function matchLive(roomId: string): boolean {
   try {
     return Boolean(serverRoom(roomId));
