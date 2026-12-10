@@ -4,8 +4,10 @@ import {
   NETWORK_TICK_HZ,
   quantizeYaw,
   ROOM_CLOSE_CODES,
+  ROOM_EVENTS,
   SPRINT_SPEED,
   type RoomListResponse,
+  type ChatEntry,
   type RoomResponse,
 } from '@kosgames/shared';
 import { eq } from 'drizzle-orm';
@@ -507,10 +509,21 @@ describe('reconnection', () => {
     // The host role is held during the reconnection window.
     expect(playerOf(b, a)?.isHost).toBe(true);
 
+    // A message sent while A is away is part of the history A gets back.
+    b.room.send('chat', { text: 'while you were away' });
+    await waitFor(() => b.chat.some((e) => e.kind === 'user' && e.text === 'while you were away'));
+
+    // Handlers are registered before the reconnection completes, like the browser does.
+    const history: ChatEntry[][] = [];
     const restored = await a.client.reconnect(token);
+    restored.onMessage(ROOM_EVENTS.chatHistory, (entries: ChatEntry[]) => history.push(entries));
     expect(restored.sessionId).toBe(a.room.sessionId);
     await waitFor(() => playerOf(b, a)?.connected === true);
     expect(playerOf(b, a)).toMatchObject({ x: moved, yaw: 1234, ready: true, isHost: true });
+    await waitFor(() => history.length > 0, 3000, 'chat history after reconnect');
+    expect(history[0]!.some((e) => e.kind === 'user' && e.text === 'while you were away')).toBe(
+      true,
+    );
     await Promise.all([restored.leave(), b.room.leave()]);
   });
 

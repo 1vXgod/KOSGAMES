@@ -1,12 +1,15 @@
 import { chromium, expect, test, type Browser } from '@playwright/test';
-import { CHROMIUM_ARGS } from './chromium-args.js';
+import { CHROMIUM_ARGS, E2E_CHANNEL } from './chromium-args.js';
 import { enterPlay, registerVerified, remotePositions, waitForRoom } from './helpers.js';
 
 // Each player gets its own browser process: two software-rendered 3D pages sharing one
 // GPU process starve each other on small machines.
 let second: Browser;
 test.beforeAll(async () => {
-  second = await chromium.launch({ args: CHROMIUM_ARGS });
+  second = await chromium.launch({
+    args: CHROMIUM_ARGS,
+    ...(E2E_CHANNEL ? { channel: E2E_CHANNEL } : {}),
+  });
 });
 test.afterAll(async () => {
   await second.close();
@@ -76,8 +79,9 @@ test('two players: create, join by code, movement, chat, reload restore, kick', 
   await expect(b.page.getByTestId('chat')).toContainText('hello from A');
   await expect(a.page.getByTestId('chat')).not.toContainText(`${b.username} left`);
 
-  // A (host) kicks B from the player list.
-  await enterPlay(a.page);
+  // A (host) resumes from the pause menu and kicks B from the player list.
+  await a.page.getByRole('button', { name: 'Resume' }).click();
+  await expect(a.page.getByTestId('world')).toHaveAttribute('data-mode', 'playing');
   await a.page.keyboard.press('Tab');
   const row = a.page.locator(`[data-testid="player-row"][data-name="${b.username}"]`);
   await row.getByTestId('kick').click();

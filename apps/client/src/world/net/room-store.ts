@@ -151,8 +151,11 @@ class RoomConnection {
     const stored = readStoredSeat();
     if (stored && stored.code === code && !password) {
       try {
+        // Summary first: message handlers must be registered as soon as the seat is
+        // restored, or the chat history the server sends right away would be lost.
+        const summary = await api.getRoom(code);
         const room = await this.getClient().reconnect(stored.token);
-        await this.attach(room as Room<unknown, WorldSchema>, await api.getRoom(code));
+        await this.attach(room as Room<unknown, WorldSchema>, summary);
         return;
       } catch {
         storeSeat(null); // the seat expired: join normally below
