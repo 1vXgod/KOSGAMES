@@ -1,0 +1,38 @@
+{
+  "name": "kosgames",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.28.0",
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @kosgames/server --filter @kosgames/client dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck && tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "db:generate": "pnpm --filter @kosgames/db generate",
+    "db:migrate": "pnpm --filter @kosgames/db migrate",
+    "db:seed": "pnpm --filter @kosgames/db seed",
+    "services:local": "pnpm --filter @kosgames/db services:local"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
+    "@types/node": "catalog:",
+    "eslint": "10.16.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-react-refresh": "0.5.8",
+    "globals": "17.15.0",
+    "prettier": "3.10.2",
+    "typescript": "catalog:",
+    "typescript-eslint": "8.75.0",
+    "vitest": "catalog:"
+  }
+}
