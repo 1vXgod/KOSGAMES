@@ -17,6 +17,7 @@ beforeAll(async () => {
         register: { max: 2, timeWindow: 60_000 },
         forgotPassword: { max: 2, timeWindow: 60_000 },
         resendVerification: { max: 1, timeWindow: 60_000 },
+        roomJoin: { max: 100, timeWindow: 60_000 },
       },
     },
   });

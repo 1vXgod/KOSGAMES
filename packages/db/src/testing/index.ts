@@ -38,23 +38,28 @@ export async function getFreePort(): Promise<number> {
 }
 
 /**
- * TEST_DATABASE_URL from the environment, else from the repo's root `.env`. Only this
- * one variable is read from the file, so the rest of `.env` cannot leak into tests.
+ * A test-only variable (TEST_DATABASE_URL, TEST_REDIS_URL, ...) from the environment,
+ * else from the repo's root `.env`. Only the named variable is read from the file, so
+ * the rest of `.env` cannot leak into tests.
  */
-export function readTestDatabaseUrl(startDir: string = process.cwd()): string | undefined {
-  if (process.env.TEST_DATABASE_URL) return process.env.TEST_DATABASE_URL;
+export function readTestEnv(name: string, startDir: string = process.cwd()): string | undefined {
+  if (process.env[name]) return process.env[name];
   let dir = startDir;
   for (let i = 0; i < 6; i++) {
     if (existsSync(join(dir, 'pnpm-workspace.yaml'))) {
       const file = join(dir, '.env');
       if (!existsSync(file)) return undefined;
-      return parseEnv(readFileSync(file, 'utf8')).TEST_DATABASE_URL || undefined;
+      return parseEnv(readFileSync(file, 'utf8'))[name] || undefined;
     }
     const parent = dirname(dir);
     if (parent === dir) return undefined;
     dir = parent;
   }
   return undefined;
+}
+
+export function readTestDatabaseUrl(startDir?: string): string | undefined {
+  return readTestEnv('TEST_DATABASE_URL', startDir);
 }
 
 export async function startTestPostgres(): Promise<TestPostgres> {

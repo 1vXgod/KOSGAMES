@@ -13,6 +13,13 @@ export interface MailConfig {
   resendApiKey?: string;
 }
 
+export interface LiveKitConfig {
+  /** WebSocket URL the browser connects to, e.g. ws://127.0.0.1:7880 or wss://x.livekit.cloud. */
+  url: string;
+  apiKey: string;
+  apiSecret: string;
+}
+
 export interface AppConfig {
   env: 'development' | 'test' | 'production';
   host: string;
@@ -26,12 +33,21 @@ export interface AppConfig {
   trustProxy: boolean | string;
   logLevel: string;
   databaseUrl: string;
+  /**
+   * Redis for Colyseus presence/driver and the auth rate limiter. Required in
+   * production; when unset elsewhere, a single process uses in-memory equivalents.
+   */
+  redis: { url: string | undefined; keyPrefix: string };
+  /** LiveKit voice. Voice reports "unavailable" when this is unset. */
+  livekit: LiveKitConfig | undefined;
   mail: MailConfig;
   rateLimits: {
     login: RateLimitRule;
     register: RateLimitRule;
     forgotPassword: RateLimitRule;
     resendVerification: RateLimitRule;
+    /** Room joins and quick play, per IP (slows down room-password guessing). */
+    roomJoin: RateLimitRule;
   };
   /** argon2id cost parameters (defaults follow the argon2 package / OWASP guidance). */
   argon2: { memoryCost: number; timeCost: number; parallelism: number };
@@ -44,6 +60,7 @@ export const DEFAULT_RATE_LIMITS: AppConfig['rateLimits'] = {
   register: { max: 10, timeWindow: 60 * MINUTE },
   forgotPassword: { max: 5, timeWindow: 60 * MINUTE },
   resendVerification: { max: 3, timeWindow: 15 * MINUTE },
+  roomJoin: { max: 30, timeWindow: 5 * MINUTE },
 };
 
 export const DEFAULT_ARGON2 = { memoryCost: 65_536, timeCost: 3, parallelism: 4 };
@@ -65,6 +82,11 @@ const envSchema = z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),
     DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+    REDIS_URL: z.string().optional(),
+    REDIS_KEY_PREFIX: z.string().default('kos:'),
+    LIVEKIT_URL: z.string().optional(),
+    LIVEKIT_API_KEY: z.string().optional(),
+    LIVEKIT_API_SECRET: z.string().optional(),
     MAIL_TRANSPORT: z.enum(['smtp', 'resend']).default('smtp'),
     MAIL_FROM: z.string().min(1).default('KOSGAMES <no-reply@kosgames.local>'),
     SMTP_HOST: z.string().default('127.0.0.1'),
@@ -75,6 +97,21 @@ const envSchema = z
     RESEND_API_KEY: z.string().optional(),
   })
   .superRefine((env, ctx) => {
+    if (env.NODE_ENV === 'production' && !env.REDIS_URL) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['REDIS_URL'],
+        message: 'REDIS_URL is required in production',
+      });
+    }
+    const livekit = [env.LIVEKIT_URL, env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET];
+    if (livekit.some(Boolean) && !livekit.every(Boolean)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['LIVEKIT_URL'],
+        message: 'Set all of LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET, or none',
+      });
+    }
     if (env.MAIL_TRANSPORT === 'resend' && !env.RESEND_API_KEY) {
       ctx.addIssue({
         code: 'custom',
@@ -122,6 +159,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     trustProxy: parseTrustProxy(e.TRUST_PROXY),
     logLevel: e.LOG_LEVEL,
     databaseUrl: e.DATABASE_URL,
+    redis: { url: optional(e.REDIS_URL), keyPrefix: e.REDIS_KEY_PREFIX },
+    livekit:
+      e.LIVEKIT_URL && e.LIVEKIT_API_KEY && e.LIVEKIT_API_SECRET
+        ? { url: e.LIVEKIT_URL, apiKey: e.LIVEKIT_API_KEY, apiSecret: e.LIVEKIT_API_SECRET }
+        : undefined,
     mail: {
       transport: e.MAIL_TRANSPORT,
       from: e.MAIL_FROM,

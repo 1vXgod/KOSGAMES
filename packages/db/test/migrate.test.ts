@@ -47,7 +47,11 @@ describe('migrations', () => {
       'email_verification_tokens',
       'password_reset_tokens',
       'profiles',
+      'room_bans',
+      'room_members',
+      'rooms',
       'sessions',
+      'user_blocks',
       'user_settings',
       'users',
     ]);
@@ -65,6 +69,11 @@ describe('migrations', () => {
         'sessions_expires_at_idx',
         'email_verification_tokens_user_id_idx',
         'password_reset_tokens_user_id_idx',
+        'rooms_code_open_unique',
+        'rooms_code_idx',
+        'rooms_visibility_last_active_idx',
+        'room_members_user_id_idx',
+        'user_blocks_blocked_id_idx',
       ]),
     );
   });
@@ -111,6 +120,7 @@ describe('migrations', () => {
       mouse_sensitivity: 1,
       motion_reduced: false,
       language: 'en',
+      voice_open_mic: false,
     });
 
     await expect(
@@ -119,6 +129,56 @@ describe('migrations', () => {
     await expect(
       query(`update user_settings set master_volume = 101 where user_id = $1`, [user!.id]),
     ).rejects.toMatchObject({ code: '23514' });
+  });
+
+  it('enforces room codes unique among open rooms, capacity and code format', async () => {
+    const [user] = await query<{ id: string }>(`select id from users where username = 'Arta'`);
+    const insertRoom = (code: string, capacity = 20) =>
+      query<{ id: string; visibility: string; capacity: number; password_hash: null }>(
+        `insert into rooms (code, name, host_user_id, capacity) values ($1, 'Room', $2, $3)
+         returning id, visibility, capacity, password_hash`,
+        [code, user!.id, capacity],
+      );
+
+    const [room] = await insertRoom('AB2CD');
+    expect(room).toMatchObject({ visibility: 'public', capacity: 20, password_hash: null });
+    await expect(insertRoom('AB2CD')).rejects.toMatchObject({
+      code: '23505',
+      constraint: 'rooms_code_open_unique',
+    });
+    // Once closed, the code may be given to a new room.
+    await query(`update rooms set closed_at = now() where id = $1`, [room!.id]);
+    await expect(insertRoom('AB2CD')).resolves.toHaveLength(1);
+
+    await expect(insertRoom('ZZ2Z9', 1)).rejects.toMatchObject({
+      constraint: 'rooms_capacity_range',
+    });
+    await expect(insertRoom('ZZ2Z9', 21)).rejects.toMatchObject({
+      constraint: 'rooms_capacity_range',
+    });
+    for (const bad of ['AB0CD', 'abcde', 'ABCD', 'ABCDEF', 'ABIDE']) {
+      await expect(insertRoom(bad)).rejects.toMatchObject({ constraint: 'rooms_code_format' });
+    }
+  });
+
+  it('keeps one block per pair and forbids blocking yourself', async () => {
+    const [a] = await query<{ id: string }>(`select id from users where username = 'Arta'`);
+    const [b] = await query<{ id: string }>(
+      `insert into users (email, username, password_hash) values ('blk@example.com', 'Blerta', 'x')
+       returning id`,
+    );
+    await query(`insert into user_blocks (blocker_id, blocked_id) values ($1, $2)`, [a!.id, b!.id]);
+    await expect(
+      query(`insert into user_blocks (blocker_id, blocked_id) values ($1, $2)`, [a!.id, b!.id]),
+    ).rejects.toMatchObject({ code: '23505' });
+    // The reverse direction is a separate block.
+    await query(`insert into user_blocks (blocker_id, blocked_id) values ($1, $2)`, [b!.id, a!.id]);
+    await expect(
+      query(`insert into user_blocks (blocker_id, blocked_id) values ($1, $1)`, [a!.id]),
+    ).rejects.toMatchObject({ constraint: 'user_blocks_not_self' });
+    await query(`delete from users where id = $1`, [b!.id]);
+    const [left] = await query<{ n: string }>(`select count(*) as n from user_blocks`);
+    expect(Number(left!.n)).toBe(0);
   });
 
   it('cascades user deletion to dependent rows', async () => {
@@ -130,7 +190,7 @@ describe('migrations', () => {
     await query(`delete from users where id = $1`, [user!.id]);
     const counts = await query<{ n: string }>(
       `select (select count(*) from sessions) + (select count(*) from profiles)
-            + (select count(*) from user_settings) as n`,
+            + (select count(*) from user_settings) + (select count(*) from rooms) as n`,
     );
     expect(Number(counts[0]!.n)).toBe(0);
   });
