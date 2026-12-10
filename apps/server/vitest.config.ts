@@ -6,6 +6,9 @@ const conditions = ['@kosgames/source', 'module', 'node', 'development|productio
 export default defineProject({
   resolve: { conditions },
   ssr: { resolve: { conditions } },
+  // globalSetup runs in Vitest's own "__vitest__" environment, which does not inherit
+  // the conditions above; without this, @kosgames/db resolves to an unbuilt dist/.
+  environments: { __vitest__: { resolve: { conditions } } },
   test: {
     name: 'server',
     include: ['test/**/*.test.ts'],

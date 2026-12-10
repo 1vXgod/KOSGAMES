@@ -9,8 +9,8 @@ import { mkdir } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import EmbeddedPostgres from 'embedded-postgres';
 import pg from 'pg';
+import { loadEmbeddedPostgres } from '../embedded.js';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const localDir = join(repoRoot, '.local');
@@ -45,6 +45,16 @@ if (await portInUse(PG_PORT)) {
   console.error(
     `Port ${PG_PORT} is already in use (is docker compose or another PostgreSQL running?).`,
   );
+  process.exit(1);
+}
+
+let EmbeddedPostgres;
+try {
+  EmbeddedPostgres = await loadEmbeddedPostgres(
+    'Use Docker or an external PostgreSQL (e.g. Neon) and set DATABASE_URL instead; see "Windows on ARM64" in README.md.',
+  );
+} catch (error) {
+  console.error((error as Error).message);
   process.exit(1);
 }
 

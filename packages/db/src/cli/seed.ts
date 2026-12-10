@@ -2,7 +2,7 @@
  * Seeds the LOCAL DEVELOPMENT database with demo accounts. Idempotent.
  * Refuses to run when NODE_ENV=production.
  */
-import argon2 from 'argon2';
+import { hash as argon2Hash } from '@node-rs/argon2';
 import { createDb } from '../client.js';
 import { loadRootEnv } from '../env.js';
 import { profiles, userSettings, users } from '../schema.js';
@@ -40,7 +40,13 @@ const demoUsers = [
 
 const { db, close } = createDb(url, { max: 2 });
 try {
-  const passwordHash = await argon2.hash(DEMO_PASSWORD, { type: argon2.argon2id });
+  const passwordHash = await argon2Hash(DEMO_PASSWORD, {
+    // argon2id, same cost as the server's DEFAULT_ARGON2.
+    memoryCost: 65_536,
+    timeCost: 3,
+    parallelism: 4,
+    outputLen: 32,
+  });
   for (const demo of demoUsers) {
     await db.transaction(async (tx) => {
       const [created] = await tx
