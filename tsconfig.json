@@ -2,7 +2,9 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    // Playwright page.evaluate callbacks run in the browser.
+    "lib": ["ES2023", "DOM"]
   },
   "include": ["vitest.config.ts", "playwright.config.ts", "e2e/**/*.ts"]
 }

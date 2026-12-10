@@ -127,7 +127,7 @@ export function WorldPage() {
         // Shadow settings change the renderer, so rebuild it; the player snapshot keeps their place.
         key={`${preset.shadows}-${preset.antialias}`}
         className="world__canvas"
-        shadows={preset.shadows ? 'soft' : false}
+        shadows={preset.shadows ? 'percentage' : false}
         dpr={preset.dpr}
         gl={{ antialias: preset.antialias, powerPreference: 'high-performance' }}
         camera={{ fov: 65, near: 0.1, far: 400, position: [0, 4, 18] }}
