@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { CHROMIUM_ARGS } from './e2e/chromium-args.js';
+import { CHROMIUM_ARGS, E2E_CHANNEL } from './e2e/chromium-args.js';
 
 /**
  * End-to-end tests run against the real stack: PostgreSQL and Mailpit must already be
@@ -27,6 +27,7 @@ export default defineConfig({
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
+        ...(E2E_CHANNEL ? { channel: E2E_CHANNEL } : {}),
         launchOptions: { args: CHROMIUM_ARGS },
       },
     },

@@ -103,3 +103,79 @@ branch): `pnpm install`, `pnpm db:migrate`, `pnpm typecheck`, `pnpm lint`, and
 passing three runs in a row in about 19 s.
 `pnpm test:e2e` passes as well (1 test, about 43 s), using Mailpit v1.34.1
 (`windows-arm64` build) and the Playwright headless Chromium.
+
+## Milestone 2: Multiplayer (branch `milestone-2`)
+
+Status as of 2026-12-10. "Done" means implemented **and** covered by the listed checks.
+
+### Done
+
+| Area                       | What                                                                                                                                                                                                                                                                                                                           | Verified by                                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Schema                     | `rooms` (5-char unambiguous code, unique among open rooms, capacity 2–20 check, argon2 password), `room_members`, `room_bans`, `user_blocks`, `user_settings.voice_open_mic`                                                                                                                                                   | Migration test on real PostgreSQL; shared schema tests                                                                  |
+| Room API                   | list, create, get, host-only edit, join by code (password, ban, verification, capacity), quick play, voice token, blocks                                                                                                                                                                                                       | Server integration tests (`apps/server/test/rooms.test.ts`, real Postgres)                                              |
+| Capacity under concurrency | Seats reserved through Colyseus's matchmaker; a full room returns 409 `ROOM_FULL`                                                                                                                                                                                                                                              | Test: 7 parallel joins into a 3-seat room → exactly 3 succeed, 4 get 409                                                |
+| Host controls              | kick (10-min ban), mute (chat + voice), transfer, edit settings; host migration to the longest-present player                                                                                                                                                                                                                  | Room tests for each, incl. non-host attempts rejected                                                                   |
+| Persistence                | Live room disposed 5 min after empty, reopened by code; closed after 24 h idle (hourly job)                                                                                                                                                                                                                                    | Room tests with shortened timings                                                                                       |
+| Movement                   | 20 Hz client-predicted, quantized (int16 cm / uint16 yaw / uint8 state), only sent on change; server distance budget, jump height, bounds; corrections + offender logging; 100 ms interpolation; dev `?netsim=LAT,LOSS`                                                                                                        | Movement unit tests, room tests (speed hack / teleport corrected), client interpolation tests, e2e sees remote movement |
+| Reconnection               | 60 s window, host and position held, auto-reconnect on drop, restore on reload via token in `sessionStorage`; chat history resent on reconnect; "Reconnecting… / Reconnected / Couldn't reconnect — rejoin?" UI                                                                                                                | Room tests (restore within window, removal + host migration after); e2e reload test                                     |
+| Chat                       | Enter/Enter/Esc, name + time, system messages, 300 chars, trimmed, 5 per 5 s, rendered as text, last 50 kept, muted can't send, block filter on the server                                                                                                                                                                     | Room tests; e2e chat both ways incl. `<b>` shown literally                                                              |
+| Voice                      | LiveKit tokens (mic-only, 10 min, no publish when muted), host mute enforced via LiveKit server API, proximity (3 m full → 25 m silent) with Web Audio panning, push-to-talk V / open mic setting, speaking indicator synced, per-player volume/mute, blocked users unsubscribed; "unavailable" when LiveKit is not configured | Token tests; proximity unit tests; e2e voice smoke (no-LiveKit path)                                                    |
+| Client UI                  | Play → Quick play / Join by code / Create / Room browser; unverified users get the solo plaza + "verify your email" message; HUD on the edges only (room code + copy invite link, count, chat, voice), Tab player list, password prompt, loading/error states; en + sq                                                         | Typecheck (sq must cover every key), e2e                                                                                |
+| Load test                  | `pnpm loadtest`                                                                                                                                                                                                                                                                                                                | Results below                                                                                                           |
+
+Tests: **219 Vitest** (shared 94, db 7, server 93, client 25) and **3 Playwright**
+(onboarding, two-player, voice smoke).
+
+### Load test results
+
+Load test (120s per phase, 20 Hz movement, win32/arm64, Node v24.22.0)
+
+| Bots | Rooms | Connected | Patch mean / p95 / max (ms) | Patches/s | Event-loop p99 (ms) | Server CPU | Peak RSS / heap (MB) | Per client down / up (kbit/s) | Corrections |
+| ---- | ----- | --------- | --------------------------- | --------- | ------------------- | ---------- | -------------------- | ----------------------------- | ----------- |
+| 20   | 1     | 20        | 0.896 / 1.356 / 4.84        | 16.5      | 24.36               | 3.2%       | 137 / 45             | 29.0 / 5.5                    | 1           |
+| 40   | 2     | 40        | 0.492 / 1.021 / 4.40        | 49.6      | 24.51               | 4.4%       | 140 / 47             | 29.0 / 5.5                    | 0           |
+
+Patch time is the cost of one `broadcastPatch` (one 20 Hz tick) per room. CPU is
+the server process only (bots run in a child process), as a share of one core.
+Patches/s is below 20 per room because of Windows timer granularity (the 40-bot
+phase also counts the emptied 20-bot room, still alive until its 5-min dispose).
+Presence was in-memory (no `TEST_REDIS_URL`); database was Neon.
+
+### E2E on this laptop
+
+Playwright's bundled Chromium is x64-only on Windows and runs emulated on ARM64;
+two software-rendered 3D pages then starve each other (frozen renderers, dropped
+sockets). With the native Edge (`E2E_CHANNEL=msedge pnpm test:e2e`) each test
+passes (two-player 1.5–2 min, voice 45 s, onboarding 20–40 s). Full-suite runs here
+were still intermittently red because the laptop's connection to Neon dropped
+(`ECONNRESET`, DNS `ENOTFOUND` for the Neon host in the server log) — not an app
+error, but expect flakes until the PC with local PostgreSQL runs them.
+
+Bugs the e2e found and fixed: chat history was not resent on reconnect, and the
+client registered message handlers after an extra HTTP call on the reload path.
+
+### Deferred
+
+- Friends system, emotes, music, pub, character customization (Milestone 3).
+  Invites are "Copy invite link" only.
+- Redis-backed test run: tests and load test use in-memory presence until
+  `TEST_REDIS_URL` (Upstash) is set; the Redis code path is the same one production uses.
+- Real LiveKit run: no LiveKit server/cloud key on this machine yet, so publishing,
+  hearing a remote track and server-side mute in LiveKit are only covered by code
+  and token tests. The voice smoke test checks them automatically once `LIVEKIT_URL`
+  is set.
+
+### Known issues
+
+- A handful of movement corrections per minute in the load test (bots sending on
+  Windows timers, ~15 ms granularity, occasionally bunch up). Real clients send from
+  the render loop.
+- Room rendering is throttled to 10 fps behind the intro/pause menus (saves CPU).
+
+### Manual tests still to do (headed browser)
+
+- Two real browsers with microphones: hear each other, panning by position,
+  fade-out with distance, push-to-talk and open mic, host mute silences in LiveKit.
+- Pull the network cable for ~10 s: "Reconnecting…" then "Reconnected".
+- Copy invite link in a browser with clipboard permission prompts.

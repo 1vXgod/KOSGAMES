@@ -18,7 +18,19 @@ export interface CreateDbOptions {
 }
 
 export function createDb(connectionString: string, options: CreateDbOptions = {}): DbConnection {
-  const pool = new pg.Pool({ connectionString, max: options.max ?? 10 });
+  const pool = new pg.Pool({
+    connectionString,
+    max: options.max ?? 10,
+    // Hosted Postgres (e.g. Neon, which suspends idle compute) and NATs drop idle
+    // connections: retire them early and keep live ones from going stale.
+    idleTimeoutMillis: 30_000,
+    keepAlive: true,
+  });
+  // An idle client that the server dropped emits here; the pool discards it. Without a
+  // listener the error would crash the process.
+  pool.on('error', (error) => {
+    console.warn(`PostgreSQL idle client error (discarded): ${error.message}`);
+  });
   const db = drizzle(pool, { schema });
   return { db, pool, close: () => pool.end() };
 }

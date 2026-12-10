@@ -214,6 +214,11 @@ export function createWorldRoom(deps: WorldRoomDeps) {
       const player = this.state.players.get(client.sessionId);
       if (player) player.connected = true;
       this.cancelDispose();
+      // A reloaded page starts with an empty chat, and a dropped one missed messages.
+      client.send(
+        ROOM_EVENTS.chatHistory,
+        this.history.toArray().filter((e) => this.canSee(client.sessionId, e)),
+      );
     }
 
     override onLeave(client: Client) {
