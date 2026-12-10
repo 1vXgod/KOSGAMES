@@ -67,3 +67,30 @@ server 51, client 17) and **1 Playwright test**, all passing.
   inlined WASM. It loads only when entering the world.
 - Library deprecation warnings in the console (three.js `Clock`, Rapier init
   parameters) come from dependencies, not this code.
+
+## Maintenance: Windows on ARM64 support (2026-12-10)
+
+Development moved to a Windows 11 ARM64 laptop (ARM64 Node 24, no Docker, no C++
+toolchain). Changes on branch `chore/windows-arm64-support`:
+
+- **Password hashing:** `argon2` (no win32-arm64 prebuild) replaced by
+  `@node-rs/argon2` 2.2.2 with the same argon2id v1.3 parameters (m=64 MiB, t=3,
+  p=4, 32-byte output). `needsRehash` is now done by parsing the PHC string.
+  `apps/server/test/password.test.ts` checks that hashes from the reference C
+  implementation (the code the old package wrapped, generated with argon2-cffi)
+  still verify. The seed uses the same parameters.
+- **Test database:** `embedded-postgres` is now an optional dependency and is
+  only loaded when `TEST_DATABASE_URL` is unset. The test helper also reads
+  `TEST_DATABASE_URL` from the root `.env`. On platforms without embedded binaries,
+  `pnpm test` and `pnpm services:local` stop with a message pointing to the README.
+- **Vitest:** the server's `globalSetup` runs in Vitest's `__vitest__`
+  environment, which ignored the `@kosgames/source` condition. That only worked
+  before because `dist/` had been built. The condition is now set for that environment.
+- **README:** a "Windows on ARM64" section explains how to use Neon for
+  `DATABASE_URL` and `TEST_DATABASE_URL`.
+
+Verified on the ARM64 machine: `pnpm install`, `pnpm typecheck`, `pnpm lint`, and the
+shared + client suites (100 tests) plus the 5 password tests pass. Not yet verified:
+`pnpm db:migrate` and the db/server suites, because no Neon URLs are configured yet.
+It is also untested whether Neon accepts `CREATE DATABASE … TEMPLATE`, which
+the server suite uses to clone its template database.

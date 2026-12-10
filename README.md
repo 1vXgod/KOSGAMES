@@ -32,6 +32,38 @@ binaries: an embedded PostgreSQL 16 (data in `.local/postgres`) and Mailpit, if
 https://github.com/axllent/mailpit/releases and put the binary there. Leave it
 running in its own terminal.
 
+### Windows on ARM64 (Neon instead of local PostgreSQL)
+
+embedded-postgres has no Windows ARM64 binaries, so `pnpm services:local` and the
+automatic test database do not work there. Docker is optional. Use a hosted
+PostgreSQL 16 database such as [Neon](https://neon.tech) (the free tier is enough)
+and keep the ARM64 build of Node:
+
+1. Create a Neon project with PostgreSQL 16. Create a second branch (e.g. `test`)
+   so tests never touch your development data.
+2. For each branch, copy the **direct** connection string from the Neon console
+   (turn off "Connection pooling", so the host has no `-pooler` suffix). Tests run
+   `CREATE DATABASE … TEMPLATE` and `DROP DATABASE … WITH (FORCE)`, and these need a
+   direct connection. Use the project's owner role: on Neon it has `CREATEDB`.
+3. Put both in `.env`:
+
+   ```sh
+   DATABASE_URL=postgresql://<role>:<password>@<endpoint>.<region>.aws.neon.tech/kosgames?sslmode=require
+   TEST_DATABASE_URL=postgresql://<role>:<password>@<test-endpoint>.<region>.aws.neon.tech/neondb?sslmode=require
+   ```
+
+   `DATABASE_URL` points at the database the app uses (create `kosgames` in the
+   console, or use `neondb`). `TEST_DATABASE_URL` is only an admin connection: each
+   test file creates and drops its own `kosgames_test_*` database on that branch.
+
+4. Run `pnpm db:migrate`, then `pnpm test`. The test helper reads
+   `TEST_DATABASE_URL` from `.env` (or the environment), and when it is set,
+   embedded-postgres is never loaded. Tests are slower than against a local
+   server because every query makes a network round trip.
+
+For email, run the Mailpit `win32-arm64` binary from `.local/bin/` as described above,
+or point `SMTP_*` at any SMTP server.
+
 **Demo accounts** (development only; the seed refuses to run in production):
 `demo` / `kosgames-demo` and `mira` / `kosgames-demo`. Both are already verified.
 
