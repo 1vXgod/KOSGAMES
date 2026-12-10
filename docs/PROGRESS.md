@@ -101,3 +101,5 @@ Verified on the ARM64 machine against Neon (direct connections, separate test
 branch): `pnpm install`, `pnpm db:migrate`, `pnpm typecheck`, `pnpm lint`, and
 `pnpm test` with **161 Vitest tests** (shared 83, db 5, server 56, client 17),
 passing three runs in a row in about 19 s.
+`pnpm test:e2e` passes as well (1 test, about 43 s), using Mailpit v1.34.1
+(`windows-arm64` build) and the Playwright headless Chromium.

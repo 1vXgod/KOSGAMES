@@ -48,21 +48,26 @@ and keep the ARM64 build of Node:
 3. Put both in `.env`:
 
    ```sh
-   DATABASE_URL=postgresql://<role>:<password>@<endpoint>.<region>.aws.neon.tech/kosgames?sslmode=require
-   TEST_DATABASE_URL=postgresql://<role>:<password>@<test-endpoint>.<region>.aws.neon.tech/neondb?sslmode=require
+   DATABASE_URL=postgresql://<role>:<password>@<endpoint>.<region>.aws.neon.tech/kosgames?sslmode=verify-full
+   TEST_DATABASE_URL=postgresql://<role>:<password>@<test-endpoint>.<region>.aws.neon.tech/neondb?sslmode=verify-full
    ```
 
    `DATABASE_URL` points at the database the app uses (create `kosgames` in the
    console, or use `neondb`). `TEST_DATABASE_URL` is only an admin connection: each
    test file creates and drops its own `kosgames_test_*` database on that branch.
+   Write the values as plain URLs (optionally in double quotes), without the
+   angle brackets. `sslmode=verify-full` is what `pg` already does for `require`;
+   spelling it out silences pg's SSL-mode warning.
 
 4. Run `pnpm db:migrate`, then `pnpm test`. The test helper reads
    `TEST_DATABASE_URL` from `.env` (or the environment), and when it is set,
    embedded-postgres is never loaded. Tests are slower than against a local
    server because every query makes a network round trip.
 
-For email, run the Mailpit `win32-arm64` binary from `.local/bin/` as described above,
-or point `SMTP_*` at any SMTP server.
+For email, Mailpit publishes `mailpit-windows-arm64.zip`: put `mailpit.exe` in
+`.local/bin/` and run it with `.local/bin/mailpit.exe --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025`.
+(`pnpm services:local` exits on this platform, because it starts embedded PostgreSQL
+first.) Then `pnpm test:e2e` works as on any other machine.
 
 **Demo accounts** (development only; the seed refuses to run in production):
 `demo` / `kosgames-demo` and `mira` / `kosgames-demo`. Both are already verified.
