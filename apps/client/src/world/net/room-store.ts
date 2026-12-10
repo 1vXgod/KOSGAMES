@@ -180,7 +180,34 @@ class RoomConnection {
     }
   }
 
+  private exitTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * Page-level entry point: joins `code` unless this connection is already for it.
+   * Paired with `exit()`, whose short delay lets React StrictMode's unmount/remount
+   * cycle keep the same connection instead of leaving and re-joining.
+   */
+  enter(code: string): void {
+    const pending = this.exitTimer !== undefined;
+    clearTimeout(this.exitTimer);
+    this.exitTimer = undefined;
+    const live = ['joining', 'connected', 'reconnecting', 'reconnected'].includes(
+      useRoomStore.getState().status,
+    );
+    if (this.code === code && (pending || live)) return;
+    void this.join(code);
+  }
+
+  exit(): void {
+    clearTimeout(this.exitTimer);
+    this.exitTimer = setTimeout(() => {
+      this.exitTimer = undefined;
+      void this.leave();
+    }, 100);
+  }
+
   async leave(): Promise<void> {
+    this.code = null;
     storeSeat(null);
     const room = this.room;
     this.reset();
@@ -383,4 +410,15 @@ export const roomConnection = new RoomConnection();
 /** Code of the room the browser was in before a reload, if any. */
 export function storedRoomCode(): string | null {
   return readStoredSeat()?.code ?? null;
+}
+
+// Development builds expose read-only network state for the Playwright tests.
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  (window as unknown as Record<string, unknown>).__kosgamesNet = {
+    remotePositions: () =>
+      [...roomConnection.buffers.values()].map((buffer) => {
+        const pose = buffer.latest();
+        return pose ? { x: pose.x, y: pose.y, z: pose.z } : null;
+      }),
+  };
 }

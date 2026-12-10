@@ -2,6 +2,7 @@ import { createBrowserRouter, type RouteObject } from 'react-router';
 import { PublicOnly, RequireAuth, Root } from './app-shell';
 import { AppLayout } from './components/layouts';
 import { ForgotPasswordPage, LoginPage, RegisterPage } from './pages/auth-pages';
+import { LobbyPage } from './pages/LobbyPage';
 import { MainMenuPage } from './pages/MainMenuPage';
 import { NotFoundPage, SettingsPage } from './pages/misc-pages';
 import { ProfilePage } from './pages/ProfilePage';
@@ -31,6 +32,7 @@ export const routes: RouteObject[] = [
               { path: '/', element: <MainMenuPage /> },
               { path: '/profile', element: <ProfilePage /> },
               { path: '/settings', element: <SettingsPage /> },
+              { path: '/online', element: <LobbyPage /> },
             ],
           },
           {

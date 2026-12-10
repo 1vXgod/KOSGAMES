@@ -74,6 +74,8 @@ test('register, verify by email, log in and enter the 3D plaza', async ({
 
   // Enter the world: the canvas renders and the scene reports its first frame.
   await page.getByTestId('play-button').click();
+  await expect(page).toHaveURL(/\/online$/);
+  await page.getByTestId('play-solo').click();
   await expect(page).toHaveURL(/\/play$/);
   const world = page.getByTestId('world');
   await expect(world.locator('canvas')).toBeVisible();

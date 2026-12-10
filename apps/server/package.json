@@ -9,7 +9,8 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "loadtest": "node --conditions=@kosgames/source --import tsx loadtest/run.ts"
   },
   "dependencies": {
     "@colyseus/core": "0.18.30",

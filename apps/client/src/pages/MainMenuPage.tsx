@@ -63,7 +63,7 @@ export function MainMenuPage() {
             </p>
           </div>
           <Link
-            to="/play"
+            to="/online"
             className={buttonClass({ variant: 'primary', size: 'lg' })}
             style={{ justifySelf: 'start', minWidth: 220 }}
             data-testid="play-button"

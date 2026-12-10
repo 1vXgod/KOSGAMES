@@ -14,11 +14,16 @@ import { Alert, Spinner } from '../../components/Feedback';
 import { useErrorMessage, useT } from '../../i18n';
 import { useSettingsStore } from '../../stores/settings';
 
-/** The fields this form edits. Volume settings are stored by the API but have no
- *  controls until the game has audio, so no control here does nothing. */
+/** The fields this form edits. Master volume drives voice chat; music volume gets a
+ *  control once the game plays music (Milestone 3), so no control here does nothing. */
 type Editable = Pick<
   Settings,
-  'graphicsQuality' | 'mouseSensitivity' | 'motionReduced' | 'language'
+  | 'graphicsQuality'
+  | 'mouseSensitivity'
+  | 'motionReduced'
+  | 'language'
+  | 'masterVolume'
+  | 'voiceOpenMic'
 >;
 
 const QUALITY_KEYS = {
@@ -34,6 +39,8 @@ function pick(settings: Settings): Editable {
     mouseSensitivity: settings.mouseSensitivity,
     motionReduced: settings.motionReduced,
     language: settings.language,
+    masterVolume: settings.masterVolume,
+    voiceOpenMic: settings.voiceOpenMic,
   };
 }
 
@@ -137,6 +144,40 @@ export function SettingsForm({ compact = false }: { compact?: boolean }) {
           />
           <output htmlFor={`${id}-sens`}>{draft.mouseSensitivity.toFixed(2)}×</output>
         </div>
+      </div>
+
+      <div className="settings-row">
+        <label className="settings-row__label" htmlFor={`${id}-volume`}>
+          {t('settings.masterVolume')}
+        </label>
+        <div className="range">
+          <input
+            id={`${id}-volume`}
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={draft.masterVolume}
+            onChange={(event) => update('masterVolume', Number(event.target.value))}
+          />
+          <output htmlFor={`${id}-volume`}>{draft.masterVolume}%</output>
+        </div>
+      </div>
+
+      <div className="settings-row">
+        <label className="switch">
+          <span style={{ display: 'grid', gap: 2 }}>
+            <span className="settings-row__label">{t('settings.voiceOpenMic')}</span>
+            <span className="field__hint">{t('settings.voiceOpenMicHint')}</span>
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={draft.voiceOpenMic}
+            onChange={(event) => update('voiceOpenMic', event.target.checked)}
+            data-testid="open-mic"
+          />
+        </label>
       </div>
 
       <div className="settings-row">
