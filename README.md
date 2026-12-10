@@ -43,8 +43,8 @@ and keep the ARM64 build of Node:
    so tests never touch your development data.
 2. For each branch, copy the **direct** connection string from the Neon console
    (turn off "Connection pooling", so the host has no `-pooler` suffix). Tests run
-   `CREATE DATABASE … TEMPLATE` and `DROP DATABASE … WITH (FORCE)`, and these need a
-   direct connection. Use the project's owner role: on Neon it has `CREATEDB`.
+   `CREATE DATABASE` and `DROP DATABASE … WITH (FORCE)`, and these need a direct
+   connection. Use the project's owner role: on Neon it has `CREATEDB`.
 3. Put both in `.env`:
 
    ```sh
@@ -84,8 +84,8 @@ or point `SMTP_*` at any SMTP server.
 | `pnpm services:local` | Starts PostgreSQL and Mailpit without Docker                                                 |
 
 `pnpm test` needs no running services. Database tests use `TEST_DATABASE_URL` if
-it is set; otherwise they start a throwaway embedded PostgreSQL 16. Each test file
-gets its own database, cloned from a migrated template.
+it is set; otherwise they start a throwaway embedded PostgreSQL 16. Each test context
+gets its own freshly created and migrated database.
 
 For the first E2E run, install the browser with `pnpm exec playwright install chromium`.
 Playwright starts the API and the client itself unless they are already running.

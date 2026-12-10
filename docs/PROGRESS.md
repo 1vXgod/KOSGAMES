@@ -89,8 +89,15 @@ toolchain). Changes on branch `chore/windows-arm64-support`:
 - **README:** a "Windows on ARM64" section explains how to use Neon for
   `DATABASE_URL` and `TEST_DATABASE_URL`.
 
-Verified on the ARM64 machine: `pnpm install`, `pnpm typecheck`, `pnpm lint`, and the
-shared + client suites (100 tests) plus the 5 password tests pass. Not yet verified:
-`pnpm db:migrate` and the db/server suites, because no Neon URLs are configured yet.
-It is also untested whether Neon accepts `CREATE DATABASE … TEMPLATE`, which
-the server suite uses to clone its template database.
+- **Server test databases:** each test context now creates its own database and
+  migrates it, instead of cloning a migrated template. Neon accepts
+  `CREATE DATABASE … TEMPLATE`, but measured clones took 0.5–31 s each, and parallel
+  clones blocked one another (PostgreSQL refuses to copy a template that another
+  session is using). Four parallel clones took 52 s, which caused timeouts and
+  "source database is being accessed by other users" errors. Create + migrate takes
+  about 3 s every time.
+
+Verified on the ARM64 machine against Neon (direct connections, separate test
+branch): `pnpm install`, `pnpm db:migrate`, `pnpm typecheck`, `pnpm lint`, and
+`pnpm test` with **161 Vitest tests** (shared 83, db 5, server 56, client 17),
+passing three runs in a row in about 19 s.
