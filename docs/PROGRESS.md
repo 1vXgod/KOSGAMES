@@ -106,7 +106,7 @@ passing three runs in a row in about 19 s.
 
 ## Milestone 2: Multiplayer (branch `milestone-2`)
 
-Status as of 2026-12-10. "Done" means implemented **and** covered by the listed checks.
+Status as of 2026-12-11. "Done" means implemented **and** covered by the listed checks.
 
 ### Done
 
@@ -124,8 +124,15 @@ Status as of 2026-12-10. "Done" means implemented **and** covered by the listed 
 | Client UI                  | Play → Quick play / Join by code / Create / Room browser; unverified users get the solo plaza + "verify your email" message; HUD on the edges only (room code + copy invite link, count, chat, voice), Tab player list, password prompt, loading/error states; en + sq                                                         | Typecheck (sq must cover every key), e2e                                                                                |
 | Load test                  | `pnpm loadtest`                                                                                                                                                                                                                                                                                                                | Results below                                                                                                           |
 
-Tests: **219 Vitest** (shared 94, db 7, server 93, client 25) and **3 Playwright**
-(onboarding, two-player, voice smoke).
+Tests (2026-12-11): **222 Vitest**, all passing (shared 94, db 7, server 96,
+client 25), run against Neon and Upstash Redis. There are **3 Playwright** tests
+(onboarding, two-player, voice smoke); see "Unverified" for their status.
+
+Server tests share the dev Redis (`REDIS_URL`) safely: every test file works under
+its own `kos-test:<database>:` key prefix and deletes it afterwards, and the dev
+server's keys, Colyseus's included, are under `kos:`. Running against real Redis
+exposed a race, now fixed: an empty room's dispose timer could fire while a client
+was still inside `onJoin`.
 
 ### Load test results
 
@@ -142,44 +149,62 @@ Patches/s is below 20 per room because of Windows timer granularity (the 40-bot
 phase also counts the emptied 20-bot room, still alive until its 5-min dispose).
 Presence was in-memory (no `TEST_REDIS_URL`); database was Neon.
 
-### E2E on this laptop
+### Unverified (to do on the PC)
 
-Playwright's bundled Chromium is x64-only on Windows and runs emulated on ARM64;
-two software-rendered 3D pages then starve each other (frozen renderers, dropped
-sockets). With the native Edge (`E2E_CHANNEL=msedge pnpm test:e2e`) each test
-passes (two-player 1.5–2 min, voice 45 s, onboarding 20–40 s). Full-suite runs here
-were still intermittently red because the laptop's connection to Neon dropped
-(`ECONNRESET`, DNS `ENOTFOUND` for the Neon host in the server log) — not an app
-error, but expect flakes until the PC with local PostgreSQL runs them.
+1. **LiveKit voice.** LiveKit Cloud is configured in `.env`, but on 2026-12-11 it
+   rejected the API key/secret pair (`invalid token` from `RoomServiceClient.listRooms`).
+   The values are well formed, so the secret probably doesn't belong to that key or
+   project. Until a working key is set, "Join voice" shows "Voice is unavailable right
+   now" and the rest of the room works. Never tested end to end: publishing, hearing
+   a remote track, proximity fade and panning by ear, and host mute enforced in
+   LiveKit. Covered so far: token tests, proximity unit tests, and the e2e path
+   without LiveKit. Fix: in LiveKit Cloud create a new key for the project in
+   `LIVEKIT_URL`, update `.env`, restart `pnpm dev`. The voice smoke test then checks
+   the real connection automatically (it reads `LIVEKIT_URL` from `.env`).
+2. **Browser tests on a clean machine.** Each Playwright test has passed on its own
+   on the laptop with `E2E_CHANNEL=msedge`, but the last full runs there were red
+   for environmental reasons (see Known issues). Not yet run since
+   `RATE_LIMIT_MULTIPLIER`, the world preload and Vite warmup went in. Run
+   `pnpm test:e2e` on the PC (bundled Chromium is fine on x64).
+3. **Hand checks** from the two-player checklist (two browser profiles, `demo` and
+   `mira`): chat (send, rate limit), voice (needs item 1), host mute, reload
+   restore, Wi-Fi off ~10 s ("Reconnecting…" → "Reconnected") and >60 s
+   ("Couldn't reconnect — rejoin?"), kick plus the 10-minute ban, host migration,
+   and copy invite link with a clipboard prompt.
 
-Bugs the e2e found and fixed: chat history was not resent on reconnect, and the
-client registered message handlers after an extra HTTP call on the reload path.
+Milestone 2 should not be merged to `main` until these three are done.
 
-### Deferred
+### Deferred (Milestone 3)
 
-- Friends system, emotes, music, pub, character customization (Milestone 3).
-  Invites are "Copy invite link" only.
-- ~~Redis-backed test run~~ done 2026-12-11: `pnpm test` runs against Upstash (one
-  database shared with dev; every test file uses its own `kos-test:` prefix, deleted
-  afterwards; Colyseus keys are prefixed too). Two full runs in a row passed (220 tests).
-  Running against real Redis exposed a race, now fixed: an empty room's dispose timer
-  could fire while a client was still inside `onJoin`.
-- Real LiveKit run: LiveKit Cloud is configured, but on 2026-12-11 it rejected the
-  API key/secret pair (`invalid token`). Until that is fixed, voice shows "unavailable", so publishing,
-  hearing a remote track and server-side mute in LiveKit are only covered by code
-  and token tests. The voice smoke test checks them automatically once `LIVEKIT_URL`
-  is set.
+- Friends system, emotes, music (the music volume setting stays hidden), pub,
+  character customization. Invites are "Copy invite link" only.
 
 ### Known issues
 
-- A handful of movement corrections per minute in the load test (bots sending on
-  Windows timers, ~15 ms granularity, occasionally bunch up). Real clients send from
-  the render loop.
-- Room rendering is throttled to 10 fps behind the intro/pause menus (saves CPU).
-
-### Manual tests still to do (headed browser)
-
-- Two real browsers with microphones: hear each other, panning by position,
-  fade-out with distance, push-to-talk and open mic, host mute silences in LiveKit.
-- Pull the network cable for ~10 s: "Reconnecting…" then "Reconnected".
-- Copy invite link in a browser with clipboard permission prompts.
+- **Windows on ARM64 (laptop):** Playwright's bundled Chromium is x64-only and
+  runs emulated; two software-rendered 3D pages starve each other (frozen
+  renderers, dropped sockets). Use the native Edge: `E2E_CHANNEL=msedge
+pnpm test:e2e`. No Redis binary for Windows ARM64, so use Upstash.
+  embedded-postgres has no binaries either, so use Neon (see the 2026-12-10
+  maintenance section above).
+- **Neon from the laptop:** the laptop's connection to Neon dropped intermittently
+  (`ECONNRESET`, DNS `ENOTFOUND` for the Neon host in the server log). That failed
+  random queries during e2e runs. The pg pool now drops idle connections after
+  30 s, uses TCP keepalive and survives idle-client errors, but a network drop
+  still fails the query in flight.
+- **Machine load:** e2e timings depend heavily on CPU. With other dev servers
+  running on the laptop, entering a room took 24–60+ s, because React Router waits
+  for the 3D chunk, which Vite compiles on first use. Now mitigated: the lobby
+  preloads the world chunk and Vite warms it up at startup.
+- **Rate limits persist in Redis:** with `REDIS_URL` set, the auth limits (e.g.
+  register 10/h per IP) survive server restarts, so repeated e2e runs used to hit
+  them. Servers started by Playwright set `RATE_LIMIT_MULTIPLIER=50` (development
+  and test only; config refuses it in production). A `pnpm dev` you started
+  yourself keeps the real limits, and Playwright reuses it if it's running, so stop
+  it before `pnpm test:e2e`.
+- Load-test bots occasionally get a movement correction (Windows timer
+  granularity bunches their sends). Real clients send from the render loop.
+- The scene renders at 10 fps behind the intro and pause menus, by design, to save
+  CPU.
+- Library deprecation warnings in the console (three.js `Clock`, Rapier init) are
+  harmless.
