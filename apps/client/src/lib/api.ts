@@ -1,13 +1,24 @@
 import {
   apiErrorBodySchema,
   authResponseSchema,
+  blockListResponseSchema,
   isApiErrorCode,
+  joinRoomResponseSchema,
+  roomListResponseSchema,
+  roomResponseSchema,
+  voiceTokenResponseSchema,
   okResponseSchema,
   ownProfileResponseSchema,
   publicProfileResponseSchema,
   settingsResponseSchema,
   type ApiErrorCode,
   type AuthUser,
+  type BlockListResponse,
+  type CreateRoomInput,
+  type JoinRoomResponse,
+  type RoomSummary,
+  type UpdateRoomInput,
+  type VoiceTokenResponse,
   type LoginInput,
   type OwnProfile,
   type PublicProfile,
@@ -55,7 +66,7 @@ export function onUnauthorized(handler: () => void): void {
 }
 
 async function request<S extends z.ZodType>(
-  method: 'GET' | 'POST' | 'PATCH',
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   schema: S | null,
   body?: unknown,
@@ -130,4 +141,35 @@ export const api = {
     (await request('GET', '/settings', settingsResponseSchema)).settings,
   updateSettings: async (input: UpdateSettingsInput): Promise<Settings> =>
     (await request('PATCH', '/settings', settingsResponseSchema, input)).settings,
+
+  listRooms: async (): Promise<RoomSummary[]> =>
+    (await request('GET', '/rooms', roomListResponseSchema)).rooms,
+  createRoom: async (input: CreateRoomInput): Promise<RoomSummary> =>
+    (await request('POST', '/rooms', roomResponseSchema, input)).room,
+  getRoom: async (code: string): Promise<RoomSummary> =>
+    (await request('GET', `/rooms/${encodeURIComponent(code)}`, roomResponseSchema)).room,
+  updateRoom: async (code: string, input: UpdateRoomInput): Promise<RoomSummary> =>
+    (await request('PATCH', `/rooms/${encodeURIComponent(code)}`, roomResponseSchema, input)).room,
+  joinRoom: (code: string, password?: string): Promise<JoinRoomResponse> =>
+    request(
+      'POST',
+      `/rooms/${encodeURIComponent(code)}/join`,
+      joinRoomResponseSchema,
+      password ? { password } : {},
+    ),
+  quickPlay: (): Promise<JoinRoomResponse> =>
+    request('POST', '/rooms/quick-play', joinRoomResponseSchema, {}),
+  voiceToken: (code: string): Promise<VoiceTokenResponse> =>
+    request('POST', `/rooms/${encodeURIComponent(code)}/voice-token`, voiceTokenResponseSchema, {}),
+
+  listBlocks: async (): Promise<BlockListResponse['blocks']> =>
+    (await request('GET', '/blocks', blockListResponseSchema)).blocks,
+  block: (userId: string) => request('POST', '/blocks', okResponseSchema, { userId }),
+  unblock: (userId: string) =>
+    request('DELETE', `/blocks/${encodeURIComponent(userId)}`, okResponseSchema),
 };
+
+/** Base URL the Colyseus SDK uses for the reconnect request and WebSocket upgrades. */
+export function realtimeEndpoint(): string {
+  return new URL(BASE_URL, window.location.href).toString().replace(/\/$/, '');
+}

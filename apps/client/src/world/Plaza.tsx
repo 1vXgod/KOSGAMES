@@ -1,3 +1,4 @@
+import { WORLD_HALF_SIZE } from '@kosgames/shared';
 import { Sky, Stars } from '@react-three/drei';
 import { CuboidCollider, CylinderCollider, RigidBody } from '@react-three/rapier';
 import { useLayoutEffect, useRef } from 'react';
@@ -5,7 +6,7 @@ import type { DirectionalLight } from 'three';
 import { Landmark } from './zones/Landmark';
 import { ZONES } from './zones/registry';
 
-export const WORLD_HALF_SIZE = 60;
+export { WORLD_HALF_SIZE };
 
 const LAMPS = Array.from({ length: 8 }, (_, i) => {
   const angle = (i / 8) * Math.PI * 2 + Math.PI / 8;

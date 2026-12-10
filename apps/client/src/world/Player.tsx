@@ -7,20 +7,22 @@ import {
   type RapierRigidBody,
 } from '@react-three/rapier';
 import { useEffect, useRef, type RefObject } from 'react';
+import {
+  ACCELERATION,
+  GRAVITY,
+  JUMP_SPEED,
+  PLAYER_CENTER_Y as CENTER_Y,
+  PLAYER_HALF_HEIGHT as HALF_HEIGHT,
+  PLAYER_RADIUS as RADIUS,
+  RESPAWN_Y,
+  SPRINT_SPEED,
+  WALK_SPEED,
+} from '@kosgames/shared';
 import { MathUtils, Vector3, type Group } from 'three';
 import { SPAWN_POSITION, type PlayerSnapshot } from './player-state';
 
-// Capsule: total height 1.8 m (2 × half-height + 2 × radius).
-const RADIUS = 0.35;
-const HALF_HEIGHT = 0.55;
-const CENTER_Y = HALF_HEIGHT + RADIUS;
-
-const WALK_SPEED = 4.5;
-const SPRINT_SPEED = 8;
-const JUMP_SPEED = 6.5;
-const GRAVITY = 20;
-const ACCELERATION = 14;
-const RESPAWN_Y = -20;
+// Capsule: total height 1.8 m (2 × half-height + 2 × radius). Movement numbers are
+// shared with the server, which validates every position this controller reports.
 
 const CAMERA_HEIGHT = 1.5; // look-at point above the feet
 const MIN_DISTANCE = 2.5;
@@ -172,6 +174,14 @@ export function Player({
     // Bumped a ceiling while rising: start falling.
     if (wasRising && movement.y < v.y * delta * 0.5) v.y = 0;
 
+    // The server moved us (spawn, reconnection restore, or a rejected move).
+    if (snapshot.teleport) {
+      const t = snapshot.teleport;
+      snapshot.teleport = null;
+      rb.setTranslation({ x: t.x, y: t.y, z: t.z }, true);
+      v.set(0, 0, 0);
+    }
+
     const current = rb.translation();
     const next = {
       x: current.x + movement.x,
@@ -186,6 +196,16 @@ export function Player({
     }
     rb.setNextKinematicTranslation(next);
     snapshot.position.set(next.x, next.y - CENTER_Y, next.z);
+    snapshot.center.set(next.x, next.y, next.z);
+    snapshot.movement = grounded.current
+      ? moving
+        ? sprinting
+          ? 'run'
+          : 'walk'
+        : 'idle'
+      : v.y > 0
+        ? 'jump'
+        : 'fall';
 
     // Face the direction of travel.
     if (model.current && moving) {
@@ -196,6 +216,7 @@ export function Player({
       );
       model.current.rotation.y += turn * Math.min(1, delta * 12);
     }
+    if (model.current) snapshot.facing = model.current.rotation.y;
 
     // Third-person camera with collision: cast a ray from the head toward the camera.
     target.set(next.x, next.y - CENTER_Y + CAMERA_HEIGHT, next.z);

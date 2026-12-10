@@ -1,0 +1,386 @@
+import { Client, type Room } from '@colyseus/sdk';
+import {
+  dequantizePosition,
+  dequantizeYaw,
+  quantizePosition,
+  quantizeYaw,
+  ROOM_CLOSE_CODES,
+  ROOM_EVENTS,
+  ROOM_MESSAGES,
+  type ChatEntry,
+  type JoinRoomResponse,
+  type MovementState,
+  type RoomErrorCode,
+  type RoomSummary,
+} from '@kosgames/shared';
+import { create } from 'zustand';
+import { api, isApiError, realtimeEndpoint, type ClientErrorCode } from '../../lib/api';
+import { SnapshotBuffer } from './interpolation';
+import { parseNetSim, simulate, type NetSim } from './netsim';
+
+/** Colyseus close code when automatic reconnection gave up. */
+const FAILED_TO_RECONNECT = 4003;
+const RECONNECT_KEY = 'kosgames.reconnect';
+const CHAT_KEEP = 100;
+
+export interface PlayerView {
+  sessionId: string;
+  userId: string;
+  displayName: string;
+  ready: boolean;
+  isHost: boolean;
+  muted: boolean;
+  speaking: boolean;
+  connected: boolean;
+}
+
+export type NetStatus =
+  | 'idle'
+  | 'joining'
+  | 'connected'
+  | 'reconnecting'
+  | 'reconnected'
+  | 'failed'
+  | 'kicked'
+  | 'replaced'
+  | 'closed'
+  | 'error';
+
+interface RoomStoreState {
+  status: NetStatus;
+  error: ClientErrorCode | null;
+  retryAfterSeconds: number | undefined;
+  needsPassword: boolean;
+  room: RoomSummary | null;
+  sessionId: string | null;
+  players: PlayerView[];
+  chat: ChatEntry[];
+  chatError: RoomErrorCode | null;
+}
+
+const initialState: RoomStoreState = {
+  status: 'idle',
+  error: null,
+  retryAfterSeconds: undefined,
+  needsPassword: false,
+  room: null,
+  sessionId: null,
+  players: [],
+  chat: [],
+  chatError: null,
+};
+
+export const useRoomStore = create<RoomStoreState>(() => ({ ...initialState }));
+
+/** Synced fields of one player, as decoded from the room state. */
+interface PlayerSchema extends Omit<PlayerView, 'sessionId'> {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  state: number;
+}
+interface WorldSchema {
+  players: Map<string, PlayerSchema> & {
+    forEach(cb: (p: PlayerSchema, key: string) => void): void;
+  };
+}
+
+export interface LocalPose {
+  /** Capsule centre, metres. */
+  x: number;
+  y: number;
+  z: number;
+  /** Facing (radians). */
+  yaw: number;
+  state: MovementState;
+}
+
+interface StoredSeat {
+  code: string;
+  token: string;
+}
+
+function readStoredSeat(): StoredSeat | null {
+  try {
+    const raw = sessionStorage.getItem(RECONNECT_KEY);
+    return raw ? (JSON.parse(raw) as StoredSeat) : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeSeat(seat: StoredSeat | null) {
+  try {
+    if (seat) sessionStorage.setItem(RECONNECT_KEY, JSON.stringify(seat));
+    else sessionStorage.removeItem(RECONNECT_KEY);
+  } catch {
+    // sessionStorage unavailable: reload-restore simply won't work.
+  }
+}
+
+/**
+ * The one live room connection. Joining always goes through the HTTP API (all server
+ * checks), then the WebSocket consumes the seat. A page reload restores the seat with
+ * the reconnection token kept in sessionStorage; network drops are handled by the SDK's
+ * automatic reconnection, reported through the store's status.
+ */
+class RoomConnection {
+  private client: Client | null = null;
+  private room: Room<unknown, WorldSchema> | null = null;
+  private code: string | null = null;
+  private lastSent: string | null = null;
+  private reconnectedTimer: ReturnType<typeof setTimeout> | undefined;
+  private playersSignature = '';
+  readonly buffers = new Map<string, SnapshotBuffer>();
+  readonly netsim: NetSim | null = parseNetSim(
+    typeof location === 'undefined' ? '' : location.search,
+    import.meta.env.DEV,
+  );
+  /** Server position the local player must move to (spawn, restore or correction). */
+  pendingTeleport: { x: number; y: number; z: number } | null = null;
+
+  get sessionId(): string | null {
+    return this.room?.sessionId ?? null;
+  }
+
+  async join(code: string, password?: string): Promise<void> {
+    this.reset();
+    this.code = code;
+    useRoomStore.setState({ ...initialState, status: 'joining' });
+    const stored = readStoredSeat();
+    if (stored && stored.code === code && !password) {
+      try {
+        const room = await this.getClient().reconnect(stored.token);
+        await this.attach(room as Room<unknown, WorldSchema>, await api.getRoom(code));
+        return;
+      } catch {
+        storeSeat(null); // the seat expired: join normally below
+      }
+    }
+    try {
+      await this.consume(await api.joinRoom(code, password));
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  /** Quick play: the API already chose (or created) the room and reserved a seat. */
+  async quickPlay(): Promise<string | null> {
+    this.reset();
+    useRoomStore.setState({ ...initialState, status: 'joining' });
+    try {
+      const joined = await api.quickPlay();
+      this.code = joined.room.code;
+      await this.consume(joined);
+      return joined.room.code;
+    } catch (error) {
+      this.fail(error);
+      return null;
+    }
+  }
+
+  async leave(): Promise<void> {
+    storeSeat(null);
+    const room = this.room;
+    this.reset();
+    useRoomStore.setState({ ...initialState });
+    if (room) await room.leave(true).catch(() => undefined);
+  }
+
+  sendMove(pose: LocalPose): void {
+    const room = this.room;
+    if (!room || useRoomStore.getState().status === 'reconnecting') return;
+    const message = {
+      x: quantizePosition(pose.x),
+      y: quantizePosition(pose.y),
+      z: quantizePosition(pose.z),
+      yaw: quantizeYaw(pose.yaw),
+      state: pose.state,
+    };
+    // Send only changes: an idle player costs no bandwidth.
+    const key = `${message.x},${message.y},${message.z},${message.yaw},${message.state}`;
+    if (key === this.lastSent) return;
+    this.lastSent = key;
+    simulate(this.netsim, () => room.send(ROOM_MESSAGES.move, message));
+  }
+
+  sendChat(text: string) {
+    useRoomStore.setState({ chatError: null });
+    this.room?.send(ROOM_MESSAGES.chat, { text });
+  }
+  setReady(ready: boolean) {
+    this.room?.send(ROOM_MESSAGES.ready, { ready });
+  }
+  setSpeaking(speaking: boolean) {
+    this.room?.send(ROOM_MESSAGES.speaking, { speaking });
+  }
+  kick(sessionId: string) {
+    this.room?.send(ROOM_MESSAGES.kick, { sessionId });
+  }
+  mute(sessionId: string, muted: boolean) {
+    this.room?.send(ROOM_MESSAGES.mute, { sessionId, muted });
+  }
+  transferHost(sessionId: string) {
+    this.room?.send(ROOM_MESSAGES.transferHost, { sessionId });
+  }
+  updateRoomSummary(room: RoomSummary) {
+    useRoomStore.setState({ room });
+  }
+
+  // -------------------------------------------------------------------------
+
+  private getClient(): Client {
+    this.client ??= new Client(realtimeEndpoint());
+    return this.client;
+  }
+
+  private async consume(joined: JoinRoomResponse) {
+    const room = await this.getClient().consumeSeatReservation(joined.reservation as never);
+    await this.attach(room as Room<unknown, WorldSchema>, joined.room);
+  }
+
+  private async attach(room: Room<unknown, WorldSchema>, summary: RoomSummary) {
+    this.room = room;
+    // Keep retrying for the whole 60 s window the server holds the seat.
+    room.reconnection.maxRetries = 20;
+    room.reconnection.minUptime = 1000;
+    storeSeat({ code: summary.code, token: room.reconnectionToken });
+
+    room.onMessage(ROOM_EVENTS.chatHistory, (entries: ChatEntry[]) =>
+      useRoomStore.setState({ chat: entries.slice(-CHAT_KEEP) }),
+    );
+    room.onMessage(ROOM_EVENTS.chat, (entry: ChatEntry) =>
+      useRoomStore.setState((s) => ({ chat: [...s.chat, entry].slice(-CHAT_KEEP) })),
+    );
+    room.onMessage(ROOM_EVENTS.error, ({ code }: { code: RoomErrorCode }) =>
+      useRoomStore.setState({ chatError: code }),
+    );
+    room.onMessage(ROOM_EVENTS.correction, (c: { x: number; y: number; z: number }) => {
+      this.pendingTeleport = {
+        x: dequantizePosition(c.x),
+        y: dequantizePosition(c.y),
+        z: dequantizePosition(c.z),
+      };
+      this.lastSent = null;
+    });
+    room.onMessage(ROOM_EVENTS.settings, (settings: { name: string; capacity: number }) =>
+      useRoomStore.setState((s) => (s.room ? { room: { ...s.room, ...settings } } : {})),
+    );
+    room.onStateChange((state) => this.onState(state));
+    room.onDrop(() => {
+      clearTimeout(this.reconnectedTimer);
+      useRoomStore.setState({ status: 'reconnecting' });
+    });
+    room.onReconnect(() => {
+      storeSeat({ code: summary.code, token: room.reconnectionToken });
+      this.lastSent = null;
+      useRoomStore.setState({ status: 'reconnected' });
+      this.reconnectedTimer = setTimeout(() => {
+        if (useRoomStore.getState().status === 'reconnected') {
+          useRoomStore.setState({ status: 'connected' });
+        }
+      }, 2500);
+    });
+    room.onLeave((code: number) => {
+      if (this.room !== room) return; // already replaced by a newer connection
+      const status: NetStatus =
+        code === ROOM_CLOSE_CODES.kicked
+          ? 'kicked'
+          : code === ROOM_CLOSE_CODES.replaced
+            ? 'replaced'
+            : code === ROOM_CLOSE_CODES.roomClosed
+              ? 'closed'
+              : code === FAILED_TO_RECONNECT || code === 1006
+                ? 'failed'
+                : 'idle';
+      storeSeat(null);
+      this.room = null;
+      useRoomStore.setState({ status });
+    });
+
+    // The first full state arrives right after the join; wait for it if needed.
+    if (!(room.state as WorldSchema | undefined)?.players) {
+      await new Promise<void>((resolve) => room.onStateChange.once(() => resolve()));
+    }
+    const me = room.state.players.get(room.sessionId);
+    if (me) {
+      // Start where the server has us (spawn point, or the restored position).
+      this.pendingTeleport = {
+        x: dequantizePosition(me.x),
+        y: dequantizePosition(me.y),
+        z: dequantizePosition(me.z),
+      };
+    }
+    useRoomStore.setState({ status: 'connected', room: summary, sessionId: room.sessionId });
+    this.onState(room.state);
+  }
+
+  private onState(state: WorldSchema) {
+    const now = performance.now();
+    const views: PlayerView[] = [];
+    const seen = new Set<string>();
+    state.players.forEach((p, sessionId) => {
+      seen.add(sessionId);
+      views.push({
+        sessionId,
+        userId: p.userId,
+        displayName: p.displayName,
+        ready: p.ready,
+        isHost: p.isHost,
+        muted: p.muted,
+        speaking: p.speaking,
+        connected: p.connected,
+      });
+      if (sessionId === this.room?.sessionId) return;
+      let buffer = this.buffers.get(sessionId);
+      if (!buffer) {
+        buffer = new SnapshotBuffer();
+        this.buffers.set(sessionId, buffer);
+      }
+      const pose = {
+        x: dequantizePosition(p.x),
+        y: dequantizePosition(p.y),
+        z: dequantizePosition(p.z),
+        yaw: dequantizeYaw(p.yaw),
+        state: p.state,
+      };
+      const target = buffer;
+      simulate(this.netsim, () => target.push(this.netsim ? performance.now() : now, pose));
+    });
+    for (const id of this.buffers.keys()) if (!seen.has(id)) this.buffers.delete(id);
+
+    // Re-render the HUD only when something other than movement changed.
+    const signature = JSON.stringify(views);
+    if (signature !== this.playersSignature) {
+      this.playersSignature = signature;
+      useRoomStore.setState({ players: views });
+    }
+  }
+
+  private fail(error: unknown) {
+    const code: ClientErrorCode = isApiError(error) ? error.code : 'NETWORK_ERROR';
+    useRoomStore.setState({
+      status: 'error',
+      error: code,
+      retryAfterSeconds: isApiError(error) ? error.retryAfterSeconds : undefined,
+      needsPassword: code === 'ROOM_PASSWORD_REQUIRED' || code === 'ROOM_PASSWORD_WRONG',
+    });
+  }
+
+  private reset() {
+    clearTimeout(this.reconnectedTimer);
+    this.room = null;
+    this.lastSent = null;
+    this.playersSignature = '';
+    this.pendingTeleport = null;
+    this.buffers.clear();
+  }
+}
+
+export const roomConnection = new RoomConnection();
+
+/** Code of the room the browser was in before a reload, if any. */
+export function storedRoomCode(): string | null {
+  return readStoredSeat()?.code ?? null;
+}
