@@ -1,34 +1,22 @@
-import { runMigrations } from '@kosgames/db';
-import {
-  createDatabase,
-  dropDatabase,
-  startTestPostgres,
-  uniqueDatabaseName,
-} from '@kosgames/db/testing';
+import { startTestPostgres } from '@kosgames/db/testing';
 import type { TestProject } from 'vitest/node';
 
 declare module 'vitest' {
   export interface ProvidedContext {
     pgAdminUrl: string;
-    templateDatabase: string;
   }
 }
 
 /**
- * Starts (or connects to) a real PostgreSQL server and builds a migrated template
- * database once. Each test file clones it into its own database.
+ * Starts (or connects to) a real PostgreSQL server once. Each test context creates its
+ * own database on it and runs the migrations there (see createTestContext). Cloning a
+ * migrated template was faster locally, but on hosted servers such as Neon clones took
+ * 0.5–30 s each and blocked one another, while create + migrate takes about 3 s.
  */
 export default async function setup(project: TestProject) {
   const server = await startTestPostgres();
-  const templateDatabase = uniqueDatabaseName('kosgames_template');
-  const templateUrl = await createDatabase(server.adminUrl, templateDatabase);
-  await runMigrations(templateUrl);
-
   project.provide('pgAdminUrl', server.adminUrl);
-  project.provide('templateDatabase', templateDatabase);
-
   return async () => {
-    await dropDatabase(server.adminUrl, templateDatabase);
     await server.stop();
   };
 }

@@ -1,4 +1,4 @@
-import { createDb, type Database, type DbConnection } from '@kosgames/db';
+import { createDb, runMigrations, type Database, type DbConnection } from '@kosgames/db';
 import { createDatabase, dropDatabase, uniqueDatabaseName } from '@kosgames/db/testing';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { inject } from 'vitest';
@@ -50,13 +50,14 @@ export interface TestContext {
   close: () => Promise<void>;
 }
 
-/** A fresh database (cloned from the migrated template) and app instance. */
+/** A fresh, migrated database and app instance. */
 export async function createTestContext(
   options: { config?: Partial<AppConfig>; realtime?: boolean } = {},
 ): Promise<TestContext> {
   const adminUrl = inject('pgAdminUrl');
   const name = uniqueDatabaseName();
-  const url = await createDatabase(adminUrl, name, inject('templateDatabase'));
+  const url = await createDatabase(adminUrl, name);
+  await runMigrations(url);
   const { db, pool, close: closeDb } = createDb(url, { max: 10 });
   const mailer = new MemoryMailer();
   const config = testConfig({ ...options.config, databaseUrl: url });
