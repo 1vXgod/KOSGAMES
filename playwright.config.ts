@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { CHROMIUM_ARGS } from './e2e/chromium-args.js';
 
 /**
  * End-to-end tests run against the real stack: PostgreSQL and Mailpit must already be
@@ -26,8 +27,7 @@ export default defineConfig({
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
-        // Software WebGL so the 3D canvas renders on machines and CI runners without a GPU.
-        launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },
+        launchOptions: { args: CHROMIUM_ARGS },
       },
     },
   ],

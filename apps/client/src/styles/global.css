@@ -1089,3 +1089,258 @@ kbd {
   box-shadow: 0 0 0 2px rgb(11 12 24 / 0.5);
   pointer-events: none;
 }
+
+/* ---------------------------------------------------------------------------
+ * Multiplayer HUD: corners and edges only, the centre of the screen stays clear.
+ * ------------------------------------------------------------------------- */
+.hud {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  background: rgb(11 12 24 / 0.62);
+  backdrop-filter: blur(6px);
+  color: var(--paper);
+  font-size: 14px;
+  max-width: min(360px, 32vw);
+}
+.hud--top-left {
+  top: var(--space-4);
+  left: var(--space-4);
+}
+.hud--bottom-left {
+  bottom: var(--space-4);
+  left: var(--space-4);
+  width: min(360px, 32vw);
+}
+.hud--bottom-right {
+  bottom: var(--space-4);
+  right: var(--space-4);
+}
+.hud--panel {
+  top: var(--space-4);
+  right: var(--space-4);
+  width: min(380px, 34vw);
+  max-width: none;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+}
+.hud__title {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+.hud__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.hud__code {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: var(--gold);
+}
+.hud__muted {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.hud__btn {
+  border: 1px solid var(--ink-500);
+  border-radius: var(--radius-sm);
+  background: var(--ink-700);
+  color: var(--paper);
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.hud__btn:hover {
+  border-color: var(--gold);
+}
+.hud__btn:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.hud__btn--danger {
+  border-color: var(--coral);
+  color: var(--coral);
+}
+.hud-banner {
+  position: absolute;
+  z-index: 6;
+  top: var(--space-4);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgb(11 12 24 / 0.75);
+  color: var(--paper);
+  font-size: 14px;
+}
+.hud-banner--ok {
+  color: var(--mint);
+}
+.chat {
+  background: transparent;
+  backdrop-filter: none;
+  padding: 0;
+}
+.chat--open,
+.chat:hover {
+  background: rgb(11 12 24 / 0.62);
+  padding: var(--space-3);
+}
+.chat__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 180px;
+  overflow-y: auto;
+  display: grid;
+  gap: 2px;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.8);
+}
+.chat__line {
+  overflow-wrap: anywhere;
+}
+.chat__line--system {
+  color: var(--sky);
+  font-style: italic;
+}
+.chat__time {
+  color: var(--muted);
+  font-size: 12px;
+}
+.chat__error {
+  color: var(--coral);
+  font-size: 13px;
+}
+.chat__input {
+  width: 100%;
+  border: 1px solid var(--ink-500);
+  border-radius: var(--radius-sm);
+  background: var(--ink-900);
+  color: var(--paper);
+  padding: 6px 10px;
+  font: inherit;
+}
+.chat__input:focus {
+  outline: 2px solid var(--gold);
+}
+.voice__mic {
+  font-weight: 700;
+  color: var(--muted);
+}
+.voice__mic--live {
+  color: var(--mint);
+}
+.players__head {
+  justify-content: space-between;
+}
+.players__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.players__row {
+  display: grid;
+  gap: 4px;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: rgb(255 255 255 / 0.04);
+}
+.players__name,
+.players__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.players__tag {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ink-600);
+}
+.players__tag--live {
+  background: rgb(79 209 165 / 0.25);
+}
+.players__volume input {
+  width: 80px;
+}
+.players__settings {
+  display: grid;
+  gap: var(--space-2);
+}
+.players__settings label {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+}
+.players__settings input,
+.players__settings select {
+  border: 1px solid var(--ink-500);
+  border-radius: var(--radius-sm);
+  background: var(--ink-900);
+  color: var(--paper);
+  padding: 4px 8px;
+  font: inherit;
+}
+.players__check {
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Online lobby */
+.lobby__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.lobby__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: var(--space-4);
+}
+.lobby__card {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+}
+.lobby__browser {
+  grid-column: 1 / -1;
+}
+.lobby__browser-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.lobby__rooms {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.lobby__room {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--ink-800);
+}

@@ -17,6 +17,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "loadtest": "pnpm --filter @kosgames/server loadtest",
     "db:generate": "pnpm --filter @kosgames/db generate",
     "db:migrate": "pnpm --filter @kosgames/db migrate",
     "db:seed": "pnpm --filter @kosgames/db seed",
