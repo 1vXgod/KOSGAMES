@@ -13,6 +13,7 @@ function toSettings(row: UserSettingsRow): Settings {
     mouseSensitivity: row.mouseSensitivity,
     motionReduced: row.motionReduced,
     language: row.language,
+    voiceOpenMic: row.voiceOpenMic,
   };
 }
 

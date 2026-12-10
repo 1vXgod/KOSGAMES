@@ -5,4 +5,6 @@ export * from './api.js';
 export * from './schemas/auth.js';
 export * from './schemas/profile.js';
 export * from './schemas/settings.js';
+export * from './schemas/rooms.js';
+export * from './world.js';
 export { hasForbiddenChars } from './schemas/common.js';

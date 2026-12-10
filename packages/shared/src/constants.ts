@@ -73,6 +73,43 @@ export const TOKEN_BYTES = 32;
 export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 // ---------------------------------------------------------------------------
+// Rooms (Milestone 2)
+// ---------------------------------------------------------------------------
+
+/** Room codes: 5 characters, without the look-alikes 0/O, 1/I/L. */
+export const ROOM_CODE_LENGTH = 5;
+export const ROOM_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+export const ROOM_CODE_PATTERN = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{5}$/;
+
+export const ROOM_VISIBILITIES = ['public', 'private'] as const;
+export type RoomVisibility = (typeof ROOM_VISIBILITIES)[number];
+
+export const ROOM_NAME_MAX_LENGTH = 40;
+export const ROOM_PASSWORD_MIN_LENGTH = 4;
+export const ROOM_PASSWORD_MAX_LENGTH = 64;
+export const ROOM_CAPACITY_MIN = 2;
+export const ROOM_CAPACITY_MAX = 20;
+export const ROOM_CAPACITY_DEFAULT = 20;
+
+/** A live room with nobody in it is disposed after 5 minutes (its record stays). */
+export const ROOM_EMPTY_DISPOSE_MS = 5 * MINUTE_MS;
+/** A room record with no activity for 24 hours is closed; its code can then be reused. */
+export const ROOM_INACTIVE_CLOSE_MS = 24 * HOUR_MS;
+/** A kicked player cannot rejoin the same room for 10 minutes. */
+export const ROOM_KICK_BAN_MS = 10 * MINUTE_MS;
+/** A dropped player (and a dropped host's role) is held for 60 seconds. */
+export const RECONNECT_WINDOW_SECONDS = 60;
+
+export const CHAT_MESSAGE_MAX_LENGTH = 300;
+export const CHAT_RATE_LIMIT = { max: 5, windowMs: 5_000 } as const;
+export const CHAT_HISTORY_SIZE = 50;
+
+/** Voice: full volume within 3 m, silent beyond 25 m. LiveKit tokens live 10 minutes. */
+export const VOICE_FULL_VOLUME_DISTANCE = 3;
+export const VOICE_SILENT_DISTANCE = 25;
+export const VOICE_TOKEN_TTL_SECONDS = 10 * 60;
+
+// ---------------------------------------------------------------------------
 // User settings
 // ---------------------------------------------------------------------------
 
@@ -96,6 +133,7 @@ export const DEFAULT_SETTINGS = {
   mouseSensitivity: 1,
   motionReduced: false,
   language: 'en',
+  voiceOpenMic: false,
 } as const satisfies {
   graphicsQuality: GraphicsQuality;
   masterVolume: number;
@@ -103,4 +141,5 @@ export const DEFAULT_SETTINGS = {
   mouseSensitivity: number;
   motionReduced: boolean;
   language: Language;
+  voiceOpenMic: boolean;
 };

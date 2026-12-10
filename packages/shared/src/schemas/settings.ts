@@ -25,6 +25,7 @@ const mouseSensitivitySchema = z
   .max(MOUSE_SENSITIVITY_MAX, 'settings.mouseSensitivity');
 
 const motionReducedSchema = z.boolean({ error: 'settings.motionReduced' });
+const voiceOpenMicSchema = z.boolean({ error: 'settings.voiceOpenMic' });
 
 export const settingsSchema = z.object({
   graphicsQuality: graphicsQualitySchema,
@@ -34,6 +35,8 @@ export const settingsSchema = z.object({
   /** Turns off camera sway, UI animation and (later) the drunk screen effect. */
   motionReduced: motionReducedSchema,
   language: languageSchema,
+  /** Voice chat: true = open mic, false = push-to-talk on V. */
+  voiceOpenMic: voiceOpenMicSchema,
 });
 
 /** PATCH /settings: any subset of settings; unknown keys are rejected. */
@@ -44,6 +47,7 @@ export const updateSettingsSchema = z.strictObject({
   mouseSensitivity: mouseSensitivitySchema.optional(),
   motionReduced: motionReducedSchema.optional(),
   language: languageSchema.optional(),
+  voiceOpenMic: voiceOpenMicSchema.optional(),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;
