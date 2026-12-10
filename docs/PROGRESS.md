@@ -159,9 +159,13 @@ client registered message handlers after an extra HTTP call on the reload path.
 
 - Friends system, emotes, music, pub, character customization (Milestone 3).
   Invites are "Copy invite link" only.
-- Redis-backed test run: tests and load test use in-memory presence until
-  `TEST_REDIS_URL` (Upstash) is set; the Redis code path is the same one production uses.
-- Real LiveKit run: no LiveKit server/cloud key on this machine yet, so publishing,
+- ~~Redis-backed test run~~ done 2026-12-11: `pnpm test` runs against Upstash (one
+  database shared with dev; every test file uses its own `kos-test:` prefix, deleted
+  afterwards; Colyseus keys are prefixed too). Two full runs in a row passed (220 tests).
+  Running against real Redis exposed a race, now fixed: an empty room's dispose timer
+  could fire while a client was still inside `onJoin`.
+- Real LiveKit run: LiveKit Cloud is configured, but on 2026-12-11 it rejected the
+  API key/secret pair (`invalid token`). Until that is fixed, voice shows "unavailable", so publishing,
   hearing a remote track and server-side mute in LiveKit are only covered by code
   and token tests. The voice smoke test checks them automatically once `LIVEKIT_URL`
   is set.
