@@ -274,6 +274,12 @@ export function LobbyPage() {
   const t = useT();
   const verified = useAuthStore((s) => s.user?.emailVerified ?? false);
 
+  // Start downloading the 3D world (three.js, Rapier) while the player picks a room,
+  // so entering it doesn't wait for the chunk.
+  useEffect(() => {
+    void import('../world/WorldPage').catch(() => undefined);
+  }, []);
+
   return (
     <div className="page-enter lobby">
       <PageTitle title={t('lobby.title')} />

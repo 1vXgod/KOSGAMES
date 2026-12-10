@@ -12,6 +12,7 @@ import {
 import { setTransport } from '@colyseus/core/Transport';
 import { RedisDriver } from '@colyseus/redis-driver';
 import { RedisPresence } from '@colyseus/redis-presence';
+import { Redis } from 'ioredis';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import { RECONNECT_WINDOW_SECONDS, ROOM_EMPTY_DISPOSE_MS } from '@kosgames/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -128,8 +129,12 @@ export async function attachRealtime(
   let presence: Presence;
   let driver: matchMaker.MatchMakerDriver;
   if (config.redis.url) {
-    presence = new RedisPresence(config.redis.url);
-    driver = new RedisDriver(config.redis.url);
+    // Colyseus uses fixed key names (e.g. "roomcaches"); the ioredis keyPrefix puts
+    // them under our namespace, so dev, tests and load tests can share one database.
+    // (Colyseus issues no KEYS/SCAN/Lua, so the prefix applies to every key it uses.)
+    const keyPrefix = `${config.redis.keyPrefix}cy:`;
+    presence = new RedisPresence(new Redis(config.redis.url, { keyPrefix }));
+    driver = new RedisDriver(new Redis(config.redis.url, { keyPrefix }));
   } else {
     if (config.env !== 'test') {
       app.log.warn('REDIS_URL is not set: rooms use in-memory presence (single process only)');

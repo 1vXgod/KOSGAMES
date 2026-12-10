@@ -74,7 +74,7 @@ first.) Then `pnpm test:e2e` works as on any other machine.
 
 | Service | Local (Docker)                                                                                                               | Hosted alternative                                                                                                                                                                                                                                       |
 | ------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Redis   | `redis` service, `REDIS_URL=redis://127.0.0.1:6379`                                                                          | [Upstash](https://upstash.com): create a Redis database (free tier), copy the `rediss://default:<password>@<host>:6379` URL into `REDIS_URL`. For Redis-backed tests, create a second database and put its URL in `TEST_REDIS_URL`.                      |
+| Redis   | `redis` service, `REDIS_URL=redis://127.0.0.1:6379`                                                                          | [Upstash](https://upstash.com): create a Redis database (free tier), copy the `rediss://default:<password>@<host>:6379` URL into `REDIS_URL`. One database is enough: tests reuse it under their own key prefix (see below).                             |
 | LiveKit | `livekit` service in dev mode: `LIVEKIT_URL=ws://127.0.0.1:7880`, key `devkey`, secret `secret` (ports 7880, 7881, 7882/udp) | [LiveKit Cloud](https://cloud.livekit.io): create a project, then under Settings → Keys create an API key. Set `LIVEKIT_URL=wss://<project>.livekit.cloud`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`. Or run the `livekit-server` binary with `--dev`. |
 
 Both are optional in development. Without `REDIS_URL`, one server process uses
@@ -82,6 +82,14 @@ in-memory presence and rate-limit stores, which is fine for a single dev server.
 Without LiveKit, rooms work and the voice panel says voice is unavailable. In
 production `REDIS_URL` is required. There is no Windows ARM64 Redis binary, so on
 that laptop use Upstash.
+
+**One Redis for dev and tests.** All keys are namespaced: the dev server uses
+`REDIS_KEY_PREFIX` (default `kos:`), including Colyseus's own keys. Each server test
+file uses `kos-test:<test-database-name>:` and each load-test run uses
+`kos-load:<timestamp>:`. Both delete every key under their prefix when they finish,
+so tests never read or write dev data. Tests use `TEST_REDIS_URL` if set, otherwise
+`REDIS_URL`. With neither set, they use in-memory presence. Pub/sub channel names
+are per process, room or request ID, so they don't collide either.
 
 ### Two players on one machine
 
@@ -132,8 +140,8 @@ connection when `LIVEKIT_URL` is set in the environment of the test run. Otherwi
 it checks that voice reports itself unavailable and the room keeps working.
 
 `pnpm loadtest` needs `TEST_DATABASE_URL` and creates and drops its own database.
-`LOADTEST_SECONDS` (default 120) sets the length of each phase, and `TEST_REDIS_URL`
-switches it to Redis presence.
+`LOADTEST_SECONDS` (default 120) sets the length of each phase. It uses Redis presence when `TEST_REDIS_URL` or
+`REDIS_URL` is set.
 
 ## Environment variables
 
@@ -153,7 +161,7 @@ Server and database scripts read `.env` at the repo root; see
 | `TEST_DATABASE_URL`  | unset                                                  | Optional server URL (with CREATEDB) for integration tests                  |
 | `REDIS_URL`          | `redis://127.0.0.1:6379`                               | Colyseus presence/driver and rate limits; required in production           |
 | `REDIS_KEY_PREFIX`   | `kos:`                                                 | Prefix for every Redis key                                                 |
-| `TEST_REDIS_URL`     | unset                                                  | Optional Redis for integration tests (else in-memory presence)             |
+| `TEST_REDIS_URL`     | unset                                                  | Optional separate Redis for tests (else `REDIS_URL`, under a test prefix)  |
 | `LIVEKIT_URL`        | `ws://127.0.0.1:7880`                                  | LiveKit server for voice; leave the three LiveKit vars empty for no voice  |
 | `LIVEKIT_API_KEY`    | `devkey`                                               | LiveKit API key                                                            |
 | `LIVEKIT_API_SECRET` | `secret`                                               | LiveKit API secret (never sent to clients or logged)                       |

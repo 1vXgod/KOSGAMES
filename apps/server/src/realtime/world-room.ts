@@ -442,8 +442,22 @@ export function createWorldRoom(deps: WorldRoomDeps) {
       if (this.state.players.size > 0 || this.disposeTimer) return;
       this.disposeTimer = this.clock.setTimeout(() => {
         this.disposeTimer = undefined;
-        if (this.state.players.size === 0) void this.disconnect(ROOM_CLOSE_CODES.roomClosed);
+        if (this.state.players.size > 0) return;
+        // A seat handed out but not yet taken, or a client still inside onJoin (it is
+        // in `clients` before its player is in the state): wait. Unclaimed reservations
+        // expire on their own, so this cannot loop forever.
+        if (this.pendingSeats() > 0 || this.clients.length > 0) {
+          this.scheduleDispose();
+          return;
+        }
+        void this.disconnect(ROOM_CLOSE_CODES.roomClosed);
       }, timing.emptyDisposeMs);
+    }
+
+    private pendingSeats(): number {
+      // Colyseus keeps outstanding reservations in a private map (no public count).
+      const seats = (this as unknown as { _reservedSeats?: object })._reservedSeats;
+      return seats ? Object.keys(seats).length : 0;
     }
 
     private cancelDispose() {

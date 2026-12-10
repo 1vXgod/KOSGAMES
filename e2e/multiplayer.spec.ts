@@ -1,6 +1,15 @@
 import { chromium, expect, test, type Browser } from '@playwright/test';
+import { existsSync, readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 import { CHROMIUM_ARGS, E2E_CHANNEL } from './chromium-args.js';
 import { enterPlay, registerVerified, remotePositions, waitForRoom } from './helpers.js';
+
+/** Whether the API server (which reads the root .env) has LiveKit configured. */
+function liveKitConfigured(): boolean {
+  if (process.env.LIVEKIT_URL) return true;
+  if (!existsSync('.env')) return false;
+  return Boolean(parseEnv(readFileSync('.env', 'utf8')).LIVEKIT_URL);
+}
 
 // Each player gets its own browser process: two software-rendered 3D pages sharing one
 // GPU process starve each other on small machines.
@@ -111,7 +120,7 @@ test('voice smoke: joining voice with a fake microphone', async ({ browser, requ
     timeout: 20_000,
   });
 
-  if (process.env.LIVEKIT_URL) {
+  if (liveKitConfigured()) {
     // A real LiveKit server: both connect and each hears the other's track.
     for (const page of [a.page, b.page]) {
       await expect(page.getByTestId('voice')).toHaveAttribute('data-voice-status', 'on');
