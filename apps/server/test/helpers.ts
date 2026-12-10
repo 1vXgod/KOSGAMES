@@ -6,6 +6,7 @@ import {
   uniqueDatabaseName,
 } from '@kosgames/db/testing';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import { Redis } from 'ioredis';
 import { inject } from 'vitest';
 import { buildApp, type App, type BuildAppOptions } from '../src/app.js';
 import { DEFAULT_RATE_LIMITS, sessionCookieName, type AppConfig } from '../src/config.js';
@@ -13,8 +14,30 @@ import { MemoryMailer } from '../src/mail/index.js';
 
 export const ORIGIN = 'http://localhost:5173';
 
-/** Redis used by realtime tests: TEST_REDIS_URL from the environment or `.env`. */
-export const TEST_REDIS_URL = readTestEnv('TEST_REDIS_URL');
+/**
+ * Redis used by tests: TEST_REDIS_URL, else REDIS_URL (environment or `.env`). Each
+ * test context works under its own `kos-test:<database>:` key prefix, which it deletes
+ * on close, so tests never touch dev keys (`kos:`) in a shared database.
+ */
+export const TEST_REDIS_URL = readTestEnv('TEST_REDIS_URL') ?? readTestEnv('REDIS_URL');
+
+/** Deletes every key under `prefix` (used to clean up after a test context). */
+export async function deleteRedisPrefix(url: string, prefix: string): Promise<number> {
+  const client = new Redis(url, { lazyConnect: true, maxRetriesPerRequest: 2 });
+  let deleted = 0;
+  try {
+    await client.connect();
+    let cursor = '0';
+    do {
+      const [next, keys] = await client.scan(cursor, 'MATCH', `${prefix}*`, 'COUNT', 500);
+      cursor = next;
+      if (keys.length > 0) deleted += await client.del(...keys);
+    } while (cursor !== '0');
+  } finally {
+    client.disconnect();
+  }
+  return deleted;
+}
 
 export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const relaxed = { max: 10_000, timeWindow: 60_000 };
@@ -105,6 +128,7 @@ export async function createTestContext(
       await app.server.close();
       await closeDb();
       await dropDatabase(adminUrl, name);
+      if (config.redis.url) await deleteRedisPrefix(config.redis.url, config.redis.keyPrefix);
     },
   };
 }

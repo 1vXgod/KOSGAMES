@@ -35,6 +35,8 @@ export default defineConfig({
   webServer: [
     {
       command: 'pnpm --filter @kosgames/server dev',
+      // Each run registers several accounts; Redis-backed limits persist across restarts.
+      env: { RATE_LIMIT_MULTIPLIER: '50' },
       url: API_HEALTH_URL,
       reuseExistingServer: true,
       timeout: 60_000,

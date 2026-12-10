@@ -84,6 +84,8 @@ const envSchema = z
     DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
     REDIS_URL: z.string().optional(),
     REDIS_KEY_PREFIX: z.string().default('kos:'),
+    /** Development/test only: multiplies every rate limit (e.g. for E2E runs). */
+    RATE_LIMIT_MULTIPLIER: z.coerce.number().int().min(1).max(1000).default(1),
     LIVEKIT_URL: z.string().optional(),
     LIVEKIT_API_KEY: z.string().optional(),
     LIVEKIT_API_SECRET: z.string().optional(),
@@ -102,6 +104,13 @@ const envSchema = z
         code: 'custom',
         path: ['REDIS_URL'],
         message: 'REDIS_URL is required in production',
+      });
+    }
+    if (env.NODE_ENV === 'production' && env.RATE_LIMIT_MULTIPLIER !== 1) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RATE_LIMIT_MULTIPLIER'],
+        message: 'RATE_LIMIT_MULTIPLIER cannot be used in production',
       });
     }
     const livekit = [env.LIVEKIT_URL, env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET];
@@ -176,7 +185,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       },
       resendApiKey: optional(e.RESEND_API_KEY),
     },
-    rateLimits: DEFAULT_RATE_LIMITS,
+    rateLimits: scaleRateLimits(DEFAULT_RATE_LIMITS, e.RATE_LIMIT_MULTIPLIER),
     argon2: DEFAULT_ARGON2,
   };
+}
+
+function scaleRateLimits(limits: AppConfig['rateLimits'], factor: number): AppConfig['rateLimits'] {
+  if (factor === 1) return limits;
+  return Object.fromEntries(
+    Object.entries(limits).map(([name, limit]) => [name, { ...limit, max: limit.max * factor }]),
+  ) as AppConfig['rateLimits'];
 }

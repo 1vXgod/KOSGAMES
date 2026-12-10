@@ -21,6 +21,8 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       strictPort: true,
+      // Compile the 3D world (three.js, Rapier) at startup, not on the first visit.
+      warmup: { clientFiles: ['./src/world/WorldPage.tsx'] },
       proxy: { '/api': apiProxy },
     },
     preview: {

@@ -1,7 +1,8 @@
 /* eslint-disable no-console -- a CLI tool that reports to the terminal */
 /**
  * `pnpm loadtest`: runs the real server (Fastify + Colyseus) in this process against a
- * throwaway database on TEST_DATABASE_URL (Redis presence when TEST_REDIS_URL is set),
+ * throwaway database on TEST_DATABASE_URL (Redis presence when TEST_REDIS_URL or REDIS_URL is set, under its own key prefix,
+ * deleted afterwards),
  * then drives it with bots in a child process: 20 bots (one room), then 40 bots (two
  * rooms of 20), each for LOADTEST_SECONDS (default 120) at 20 Hz.
  *
@@ -21,6 +22,7 @@ import {
 } from '@kosgames/db/testing';
 import type { RoomResponse } from '@kosgames/shared';
 import { eq } from 'drizzle-orm';
+import { Redis } from 'ioredis';
 import { buildApp } from '../src/app.js';
 import { sessionCookieName, type AppConfig } from '../src/config.js';
 import { MemoryMailer } from '../src/mail/index.js';
@@ -30,6 +32,8 @@ const ORIGIN = 'http://localhost:5173';
 const SECONDS = Number(process.env.LOADTEST_SECONDS ?? 120);
 const PHASES = [20, 40];
 const ROOM_SIZE = 20;
+
+const REDIS_PREFIX = `kos-load:${Date.now().toString(36)}:`;
 
 function config(databaseUrl: string, redisUrl: string | undefined): AppConfig {
   const relaxed = { max: 100_000, timeWindow: 60_000 };
@@ -43,7 +47,7 @@ function config(databaseUrl: string, redisUrl: string | undefined): AppConfig {
     trustProxy: false,
     logLevel: 'silent',
     databaseUrl,
-    redis: { url: redisUrl, keyPrefix: `kos-load:${Date.now().toString(36)}:` },
+    redis: { url: redisUrl, keyPrefix: REDIS_PREFIX },
     livekit: undefined,
     mail: {
       transport: 'smtp',
@@ -122,7 +126,7 @@ interface PhaseResult {
 async function main() {
   const adminUrl = readTestEnv('TEST_DATABASE_URL');
   if (!adminUrl) throw new Error('Set TEST_DATABASE_URL (see README) to run the load test.');
-  const redisUrl = readTestEnv('TEST_REDIS_URL');
+  const redisUrl = readTestEnv('TEST_REDIS_URL') ?? readTestEnv('REDIS_URL');
   const name = uniqueDatabaseName('kosgames_load');
   console.log(`Creating database ${name}…`);
   const url = await createDatabase(adminUrl, name);
@@ -249,6 +253,7 @@ async function main() {
     await app.server.close();
     await closeDb();
     await dropDatabase(adminUrl, name).catch(() => undefined);
+    if (redisUrl) await deleteRedisPrefix(redisUrl, REDIS_PREFIX).catch(() => undefined);
   }
 
   const f = (n: number, d = 2) => n.toFixed(d);
@@ -272,3 +277,17 @@ main().catch((error: unknown) => {
   console.error(error);
   process.exit(1);
 });
+
+async function deleteRedisPrefix(url: string, prefix: string) {
+  const client = new Redis(url);
+  try {
+    let cursor = '0';
+    do {
+      const [next, keys] = await client.scan(cursor, 'MATCH', `${prefix}*`, 'COUNT', 500);
+      cursor = next;
+      if (keys.length > 0) await client.del(...keys);
+    } while (cursor !== '0');
+  } finally {
+    client.disconnect();
+  }
+}
