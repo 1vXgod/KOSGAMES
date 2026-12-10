@@ -11,6 +11,7 @@ allowBuilds:
   '@embedded-postgres/windows-x64': true
   argon2: true
   esbuild: true
+  msgpackr-extract: true
 
 # Shared dependency versions, referenced from package.json files as "catalog:".
 catalog:

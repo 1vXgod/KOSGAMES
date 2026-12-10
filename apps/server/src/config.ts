@@ -1,0 +1,140 @@
+import { z } from 'zod';
+
+export interface RateLimitRule {
+  max: number;
+  /** Window length in milliseconds. */
+  timeWindow: number;
+}
+
+export interface MailConfig {
+  transport: 'smtp' | 'resend';
+  from: string;
+  smtp: { host: string; port: number; secure: boolean; user?: string; password?: string };
+  resendApiKey?: string;
+}
+
+export interface AppConfig {
+  env: 'development' | 'test' | 'production';
+  host: string;
+  port: number;
+  /** Public URL of the web client, used for links in emails. */
+  appUrl: string;
+  /** Browser origins allowed to send state-changing requests and join rooms. */
+  allowedOrigins: string[];
+  cookie: { name: string; secure: boolean };
+  /** false, true, or a comma-separated list of trusted proxy IPs/CIDRs. */
+  trustProxy: boolean | string;
+  logLevel: string;
+  databaseUrl: string;
+  mail: MailConfig;
+  rateLimits: {
+    login: RateLimitRule;
+    register: RateLimitRule;
+    forgotPassword: RateLimitRule;
+    resendVerification: RateLimitRule;
+  };
+  /** argon2id cost parameters (defaults follow the argon2 package / OWASP guidance). */
+  argon2: { memoryCost: number; timeCost: number; parallelism: number };
+}
+
+const MINUTE = 60_000;
+
+export const DEFAULT_RATE_LIMITS: AppConfig['rateLimits'] = {
+  login: { max: 10, timeWindow: 15 * MINUTE },
+  register: { max: 10, timeWindow: 60 * MINUTE },
+  forgotPassword: { max: 5, timeWindow: 60 * MINUTE },
+  resendVerification: { max: 3, timeWindow: 15 * MINUTE },
+};
+
+export const DEFAULT_ARGON2 = { memoryCost: 65_536, timeCost: 3, parallelism: 4 };
+
+const booleanString = z
+  .enum(['true', 'false', '1', '0', ''])
+  .transform((value) => value === 'true' || value === '1');
+
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    HOST: z.string().min(1).default('127.0.0.1'),
+    PORT: z.coerce.number().int().min(0).max(65_535).default(3001),
+    APP_URL: z.url().default('http://localhost:5173'),
+    ALLOWED_ORIGINS: z.string().default('http://localhost:5173'),
+    COOKIE_SECURE: booleanString.optional(),
+    TRUST_PROXY: z.string().default('false'),
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
+    DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+    MAIL_TRANSPORT: z.enum(['smtp', 'resend']).default('smtp'),
+    MAIL_FROM: z.string().min(1).default('KOSGAMES <no-reply@kosgames.local>'),
+    SMTP_HOST: z.string().default('127.0.0.1'),
+    SMTP_PORT: z.coerce.number().int().default(1025),
+    SMTP_SECURE: booleanString.default(false),
+    SMTP_USER: z.string().optional(),
+    SMTP_PASSWORD: z.string().optional(),
+    RESEND_API_KEY: z.string().optional(),
+  })
+  .superRefine((env, ctx) => {
+    if (env.MAIL_TRANSPORT === 'resend' && !env.RESEND_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RESEND_API_KEY'],
+        message: 'RESEND_API_KEY is required when MAIL_TRANSPORT=resend',
+      });
+    }
+  });
+
+function parseTrustProxy(value: string): boolean | string {
+  const trimmed = value.trim();
+  if (trimmed === 'true') return true;
+  if (trimmed === '' || trimmed === 'false') return false;
+  return trimmed;
+}
+
+export function sessionCookieName(secure: boolean): string {
+  // The __Host- prefix makes browsers refuse the cookie unless it is Secure,
+  // host-only and Path=/, which blocks cookie injection from sibling subdomains.
+  return secure ? '__Host-kos_session' : 'kos_session';
+}
+
+/** Reads and validates configuration from environment variables. Throws on invalid input. */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const parsed = envSchema.safeParse(env);
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`)
+      .join('\n');
+    throw new Error(`Invalid environment configuration:\n${details}`);
+  }
+  const e = parsed.data;
+  const secure = e.COOKIE_SECURE ?? e.NODE_ENV === 'production';
+  const optional = (value: string | undefined) => (value ? value : undefined);
+
+  return {
+    env: e.NODE_ENV,
+    host: e.HOST,
+    port: e.PORT,
+    appUrl: e.APP_URL.replace(/\/+$/, ''),
+    allowedOrigins: e.ALLOWED_ORIGINS.split(',')
+      .map((origin) => origin.trim().replace(/\/+$/, ''))
+      .filter(Boolean),
+    cookie: { name: sessionCookieName(secure), secure },
+    trustProxy: parseTrustProxy(e.TRUST_PROXY),
+    logLevel: e.LOG_LEVEL,
+    databaseUrl: e.DATABASE_URL,
+    mail: {
+      transport: e.MAIL_TRANSPORT,
+      from: e.MAIL_FROM,
+      smtp: {
+        host: e.SMTP_HOST,
+        port: e.SMTP_PORT,
+        secure: e.SMTP_SECURE,
+        user: optional(e.SMTP_USER),
+        password: optional(e.SMTP_PASSWORD),
+      },
+      resendApiKey: optional(e.RESEND_API_KEY),
+    },
+    rateLimits: DEFAULT_RATE_LIMITS,
+    argon2: DEFAULT_ARGON2,
+  };
+}
